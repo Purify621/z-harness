@@ -102,6 +102,13 @@ body {
   -webkit-user-drag: none;
 }
 
+.brand.brand-mark {
+  width: 40px;
+  height: 40px;
+  margin: 0 auto;
+  object-fit: contain;
+}
+
 .tagline {
   margin: 0;
   color: var(--dsw-alias-label-secondary);

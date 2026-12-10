@@ -1,3 +1,7 @@
+vi.mock('../src/product-session.ts', () => ({
+  installProductDataHome: vi.fn(),
+  prepareProductSession: vi.fn(async () => 'user-1'),
+}))
 vi.mock('../src/web-document.ts', () => ({
   serveWebDocument: vi.fn(), forwardWebRequest: vi.fn(), removeLegacyHostCookies: async () => {},
 }))

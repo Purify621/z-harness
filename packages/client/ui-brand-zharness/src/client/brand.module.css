@@ -1,0 +1,17 @@
+.mark {
+  display: block;
+  object-fit: contain;
+}
+
+/* The square sits on the line-box center. Chinese glyphs sit lower, so the mark moves down to meet them. */
+.mark[data-align='sidebar'] {
+  transform: translateY(1px);
+}
+
+.mark[data-align='hero'] {
+  transform: translateY(2px);
+}
+
+.name {
+  white-space: nowrap;
+}

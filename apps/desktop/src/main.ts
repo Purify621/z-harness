@@ -58,6 +58,7 @@ import { DesktopUpdateSchedule, resolveDesktopUpdateScheduleConfig } from './upd
 import { desktopUpdateErrorSummary, presentDesktopUpdate } from './update-presentation.ts'
 import { desktopErrorState } from './startup-error.ts'
 import { readDesktopLoginShellEnvironment, resolveDesktopLoginShellConfig } from './login-shell-environment.ts'
+import { installLoopbackProxyBypass } from './loopback-proxy.ts'
 import { DesktopMandatoryUpdatePolicy, resolveDesktopPolicyConfig, type DesktopPolicyState } from './mandatory-update-policy.ts'
 import { desktopClientMetadata, desktopClientVersion } from './client-metadata.ts'
 import { DesktopMandatoryUpdateWindow } from './mandatory-update-window.ts'
@@ -72,6 +73,13 @@ import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
 import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
+import { activeProductBrand, brandLocale, installProductBrand } from './brand.ts'
+import { clearStoredSession, productDshHome, productUserView, readProductServices, readStoredSession, SESSION_USER_ENV } from './cos-api.ts'
+import { CosLoginCancelled } from './cos-login-api.ts'
+import { closeProductLoginWindow, hasProductLoginWindow } from './cos-login-window.ts'
+import { installProductDataHome, prepareProductSession } from './product-session.ts'
+
+installProductBrand()
 
 let focusPrimaryWindow = (): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
@@ -96,7 +104,7 @@ const rendererConsole = new RendererConsoleTail()
 app.setAppLogsPath()
 
 function currentDesktopLocale(): ReturnType<typeof resolveDesktopLocale> {
-  return resolveDesktopLocale(windowsLanguage ?? app.getLocale())
+  return brandLocale(resolveDesktopLocale(windowsLanguage ?? app.getLocale()), activeProductBrand())
 }
 /** Quit without the task confirmation; the caller has already decided the application must stop. */
 function quitWithoutConfirmation(): void {
@@ -386,6 +394,8 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
 }
 
 async function main(): Promise<void> {
+  installLoopbackProxyBypass()
+  installProductDataHome()
   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
   void pruneCrashReports(app.getPath('logs'))
   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
@@ -409,7 +419,18 @@ async function main(): Promise<void> {
     return result.environment
   })
   let hostEnvironment: NodeJS.ProcessEnv = process.env
-  const prepareHostEnvironment = async (): Promise<void> => { hostEnvironment = await loginShell }
+  // Login assigns this after the closure below is created, and the host reads it when it starts.
+  // eslint-disable-next-line prefer-const -- one assignment, after the closure that reads it
+  let cosUserId: string | undefined
+  const prepareHostEnvironment = async (): Promise<void> => {
+    const shell = await loginShell
+    hostEnvironment = {
+      ...shell,
+      DSH_HOME: process.env.DSH_HOME,
+      ...(cosUserId === undefined ? {} : { [SESSION_USER_ENV]: cosUserId }),
+    }
+    installLoopbackProxyBypass(hostEnvironment)
+  }
   let quitting = false
   let startup: Promise<void> | undefined
   let workspaceRecovery: Promise<void> | undefined
@@ -446,8 +467,8 @@ async function main(): Promise<void> {
   const updatePresentation = (state: DesktopUpdateState) => ({ ...presentDesktopUpdate(state),
     ...(channelState?.error === undefined ? {} : { configurationError: channelState.error }) })
   const systemLanguages = app.getPreferredSystemLanguages()
-  let locale = windowsLanguage === undefined
-    ? resolveDesktopStartupLocale(null, systemLanguages) : resolveDesktopLocale(windowsLanguage)
+  let locale = brandLocale(windowsLanguage === undefined
+    ? resolveDesktopStartupLocale(null, systemLanguages) : resolveDesktopLocale(windowsLanguage), activeProductBrand())
   windowsLanguage = locale.id
   let mandatoryPolicy: DesktopMandatoryUpdatePolicy | undefined
   let mandatoryUI: DesktopMandatoryUpdateWindow | undefined
@@ -479,8 +500,10 @@ async function main(): Promise<void> {
   // Copy comes from the same locale as the update prompts so the dialog
   // chrome and its content never mix languages.
   const showAbout = async (): Promise<void> => {
+    const slogan = activeProductBrand()?.slogan
     await ordinaryMessageBox({ type: 'info', title: locale.messages.aboutMenu, message: locale.messages.aboutProduct,
-      detail: formatDesktopMessage(locale.messages.aboutVersion, { version: app.getVersion() }),
+      detail: [formatDesktopMessage(locale.messages.aboutVersion, { version: app.getVersion() }), slogan]
+        .filter(line => line !== undefined && line !== '').join('\n'),
       buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
   }
   const commandManager = new DesktopCommandManager({
@@ -712,6 +735,11 @@ async function main(): Promise<void> {
   const reconcileBackend = (): Promise<void> => {
     startup ??= (async () => {
       await navigateMain(applicationUrl)
+      // Login has no loading page. The document already on this window is the harness boot page.
+      if (hasProductLoginWindow()) {
+        currentMainWindow()?.show()
+        closeProductLoginWindow()
+      }
       await backend.start(async () => {
         await Promise.all([manager.applyRelease(), prepareHostEnvironment()])
       })
@@ -825,7 +853,6 @@ async function main(): Promise<void> {
     // A confirmation on a hidden window would go unseen, so it waits for the next show; the mandatory
     // flow keeps its own taskbar and Dock attention instead.
     if (!isMandatory()) await windowShown()
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A quit can begin while the show is awaited.
     if (quitting) return state
     return updates.install(version, revision)
   }
@@ -942,7 +969,7 @@ async function main(): Promise<void> {
     const current = resolveDesktopStartupLocale(next, systemLanguages)
     writeDesktopLocaleCache(app.getPath('userData'), current.id)
     if (current.id === locale.id) return
-    locale = current
+    locale = brandLocale(current, activeProductBrand())
     platformView.notifyLocaleChanged()
     windowsLanguage = locale.id
     refreshApplicationMenu()
@@ -1012,6 +1039,19 @@ async function main(): Promise<void> {
   ipcMain.handle(DESKTOP_IPC.deviceInfo, (event) => {
     assertProductSender(event)
     return readDeviceInfo()
+  })
+  ipcMain.handle(DESKTOP_IPC.productUser, async (event) => {
+    assertProductSender(event)
+    const stored = await readStoredSession(productDshHome())
+    if (stored === undefined) return null
+    const services = await readProductServices()
+    return productUserView(stored, services.cosOrigin)
+  })
+  ipcMain.handle(DESKTOP_IPC.productSignOut, async (event) => {
+    assertProductSender(event)
+    await clearStoredSession(productDshHome())
+    app.relaunch()
+    quitWithoutConfirmation()
   })
   ipcMain.handle(DESKTOP_IPC.onboardingApiKey, async (event) => {
     assertProductSender(event)
@@ -1241,14 +1281,18 @@ async function main(): Promise<void> {
     updates.dispose()
   })
 
-  const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
-    : join(process.resourcesPath, 'icon.png')
+  const productBrand = activeProductBrand()
+  const applicationIconPath = productBrand !== undefined
+    ? productBrand.logoPath
+    : development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
+      : join(process.resourcesPath, 'icon.png')
   app.setAboutPanelOptions({
-    applicationName: 'DeepSeek Harness',
+    applicationName: productBrand?.displayName ?? 'DeepSeek Harness',
     applicationVersion: app.getVersion(),
     // The release has no separate build number; omit Electron's bundle version.
     version: '',
-    copyright: '',
+    copyright: productBrand?.displayName ?? '',
+    credits: productBrand?.slogan ?? '',
     iconPath: applicationIconPath,
   })
   // A custom application menu replaces Electron's default menu, so macOS needs
@@ -1329,7 +1373,9 @@ async function main(): Promise<void> {
     tray?.relabel()
   }
   refreshApplicationMenu()
-  const trayIconPath = development ? join(app.getAppPath(), 'resources', 'tray-windows.ico') : join(process.resourcesPath, 'tray.ico')
+  const trayIconPath = productBrand !== undefined
+    ? productBrand.logoPath
+    : development ? join(app.getAppPath(), 'resources', 'tray-windows.ico') : join(process.resourcesPath, 'tray.ico')
   if (process.platform === 'win32') {
     // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
     try {
@@ -1474,6 +1520,7 @@ async function main(): Promise<void> {
     if (process.platform === 'win32') window.setBackgroundColor(chromeFallbackFill())
     if (activate) window.show()
     else window.showInactive()
+    closeProductLoginWindow()
     const wasInWorkspace = enteredWorkspace
     enteredWorkspace = true
     if (!wasInWorkspace) refreshApplicationMenu()
@@ -1498,6 +1545,7 @@ async function main(): Promise<void> {
       if (!welcomeWindow.isVisible()) void track('auth_page_view', {})
       welcomeWindow.show()
       welcomeWindow.focus()
+      closeProductLoginWindow()
       return Promise.resolve()
     }
     openingWelcome ??= (async () => {
@@ -1533,6 +1581,7 @@ async function main(): Promise<void> {
         },
         skip: enterWorkspace,
       })
+      closeProductLoginWindow()
       const window = welcomeWindow
       window.once('closed', () => {
         void welcomeBackend?.account.state().then((state) => {
@@ -1558,7 +1607,7 @@ async function main(): Promise<void> {
     const state = await readWelcomeState()
     if (isQuitting() || backend.state.phase !== 'ready') return
     nativeTheme.themeSource = state.themePreference
-    locale = resolveDesktopStartupLocale(state.localePreference, systemLanguages)
+    locale = brandLocale(resolveDesktopStartupLocale(state.localePreference, systemLanguages), activeProductBrand())
     writeDesktopLocaleCache(app.getPath('userData'), locale.id)
     windowsLanguage = locale.id
     refreshApplicationMenu()
@@ -1695,6 +1744,7 @@ async function main(): Promise<void> {
     }).catch((error: unknown) => { console.error(error) })
   }
   automaticCheck()
+  cosUserId = await prepareProductSession()
   await reconcileBackend().catch(() => undefined)
   // Window lifecycle callbacks run while backend startup is pending.
   if (isQuitting()) return
@@ -1708,6 +1758,11 @@ async function main(): Promise<void> {
 const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
 
 if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
+  if (error instanceof CosLoginCancelled) {
+    quitWithoutConfirmation()
+    return
+  }
+  closeProductLoginWindow()
   const message = error instanceof Error ? error.message : String(error)
   console.error(error)
   const diagnosticFile = process.env.DSH_DESKTOP_DIAGNOSTIC_FILE

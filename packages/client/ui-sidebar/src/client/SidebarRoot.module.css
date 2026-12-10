@@ -303,7 +303,7 @@
 .brandIdentity {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   height: 24px;
   min-width: 0;
 }

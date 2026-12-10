@@ -117,6 +117,10 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
   contextBridge.exposeInMainWorld('__DSH_HOST_PATHS__', {
     pathFor: (file: File) => webUtils.getPathForFile(file),
   })
+  contextBridge.exposeInMainWorld('dshProductUser', {
+    read: () => ipcRenderer.invoke(DESKTOP_IPC.productUser) as Promise<unknown>,
+    signOut: () => ipcRenderer.invoke(DESKTOP_IPC.productSignOut) as Promise<void>,
+  })
   contextBridge.exposeInMainWorld('dshDesktopBoot', {
     ready: () => ipcRenderer.invoke(DESKTOP_IPC.boot) as Promise<unknown>,
     failed: (message: string) => ipcRenderer.invoke(DESKTOP_IPC.bootFailed, message) as Promise<void>,

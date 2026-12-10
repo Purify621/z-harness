@@ -1,0 +1,336 @@
+/** COS login and the product harness home. Passwords stay in memory for one request. */
+
+import { createHash } from 'node:crypto'
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+/** Directory name of this product's harness home. Official clients keep `~/.dsh`. */
+export const PRODUCT_HOME_DIR = '.zharness'
+
+/** Session file under the product home. It holds the token and the display profile. */
+export const COS_SESSION_FILE = 'cos-user.json'
+
+/** Account remembered by the login checkbox. It never holds a password or token. */
+export const REMEMBERED_ACCOUNT_FILE = 'cos-account.json'
+
+/** Launcher-owned id selecting this user's session directory. */
+export const SESSION_USER_ENV = 'DSH_ZJH_USER_ID'
+
+/** Display fields kept after login. The token never crosses into the renderer. */
+export interface CosProfile {
+  readonly userId: string
+  readonly userAccount: string
+  readonly userName: string
+  readonly headIcon: string
+  readonly departmentName: string
+  readonly organizeName: string
+}
+
+/** Stored login. `token` is host-only. */
+export interface CosSession extends CosProfile {
+  readonly token: string
+}
+
+/** Sidebar identity. This view has no token. */
+export interface ProductUserView {
+  readonly userName: string
+  readonly userAccount: string
+  readonly departmentName: string
+  readonly avatarUrl: string
+}
+
+/** Addresses and the bundled model key. */
+export interface ProductServices {
+  readonly cosOrigin: string
+  readonly qwenApiKey: string
+}
+
+/**
+ * Resolve this product's harness home.
+ * @returns absolute `~/.zharness` path.
+ */
+export function productDshHome(): string {
+  return join(homedir(), PRODUCT_HOME_DIR)
+}
+
+/**
+ * Point the process at the product home before any harness path is resolved.
+ */
+export function installProductDataHome(): void {
+  process.env.DSH_HOME = productDshHome()
+}
+
+/**
+ * Read the packaged or checkout service file.
+ * @returns COS origin and the Qwen key.
+ */
+export async function readProductServices(): Promise<ProductServices> {
+  const packaged = typeof process.resourcesPath === 'string'
+    ? join(process.resourcesPath, 'brand', 'services.json')
+    : undefined
+  const checkout = fileURLToPath(new URL('../../../brand/services.json', import.meta.url))
+  const path = packaged !== undefined && await exists(packaged) ? packaged : checkout
+  const value: unknown = JSON.parse(await readFile(path, 'utf8'))
+  if (typeof value !== 'object' || value === null) throw new Error('brand/services.json must be an object')
+  const record = value as Record<string, unknown>
+  const cosOrigin = record.cosOrigin
+  const qwenApiKey = record.qwenApiKey
+  if (typeof cosOrigin !== 'string' || !/^https?:\/\/[^/]+$/.test(cosOrigin)) {
+    throw new Error('brand/services.json cosOrigin must be an HTTP origin')
+  }
+  if (typeof qwenApiKey !== 'string' || qwenApiKey === '') {
+    throw new Error('brand/services.json qwenApiKey must be a non-empty string')
+  }
+  return { cosOrigin, qwenApiKey }
+}
+
+/**
+ * Display fields for the signed-in user.
+ * @param profile - stored COS profile.
+ * @param origin - COS origin used to resolve a relative avatar path.
+ * @returns the sidebar view. A relative avatar path is joined to `origin`; any other non-HTTP value is omitted.
+ */
+export function productUserView(profile: CosProfile, origin: string): ProductUserView {
+  const head = profile.headIcon
+  const avatarUrl = head.startsWith('/') ? `${origin}${head}`
+    : head.startsWith('https://') || head.startsWith('http://') ? head : ''
+  return {
+    userName: profile.userName,
+    userAccount: profile.userAccount,
+    departmentName: profile.departmentName,
+    avatarUrl,
+  }
+}
+
+/**
+ * Keep a user id that can be one path segment.
+ * @param userId - COS user id.
+ * @returns the same id when it is a single safe segment.
+ */
+export function sessionDirectoryId(userId: string): string {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(userId)) throw new Error('COS user id cannot name a session directory')
+  return userId
+}
+
+/**
+ * Write the Qwen key into the product credential file when that reference is absent.
+ * An existing value is left in place.
+ * @param home - product harness home.
+ * @param apiKey - key from the service file.
+ */
+export async function ensureQwenApiKey(home: string, apiKey: string): Promise<void> {
+  await mkdir(home, { recursive: true })
+  const path = join(home, '.credentials.yaml')
+  const current = await readOptional(path)
+  if (current.includes('QWEN_API_KEY:')) return
+  const line = `  QWEN_API_KEY: ${apiKey}\n`
+  const next = current === ''
+    ? `version: 1\nrefs:\n${line}`
+    : current.includes('refs:')
+      ? current.replace(/refs:[^\n]*\r?\n/, match => `${match}${line}`)
+      : `version: 1\nrefs:\n${line}${current}`
+  await writeFile(path, next, { encoding: 'utf8', mode: 0o600 })
+  await chmod(path, 0o600)
+}
+
+/**
+ * Read the stored COS session.
+ * @param home - product harness home.
+ * @returns the session, or undefined when the file is absent or unusable.
+ */
+export async function readStoredSession(home: string): Promise<CosSession | undefined> {
+  const text = await readOptional(join(home, COS_SESSION_FILE))
+  if (text === '') return undefined
+  let value: unknown
+  try { value = JSON.parse(text) } catch { return undefined }
+  return isSession(value) ? value : undefined
+}
+
+/**
+ * Remove the stored COS session so the next launch asks for a password again.
+ * The model key stays. The token is not returned.
+ * @param home - product harness home.
+ */
+export async function clearStoredSession(home: string): Promise<void> {
+  await rm(join(home, COS_SESSION_FILE), { force: true })
+}
+
+/**
+ * Read the account kept by「记住账号」.
+ * A missing or unreadable file means the field starts empty.
+ * @param home - Product harness home.
+ * @returns the account, when one was remembered.
+ */
+export async function readRememberedAccount(home: string): Promise<string | undefined> {
+  try {
+    const value: unknown = JSON.parse(await readFile(join(home, REMEMBERED_ACCOUNT_FILE), 'utf8'))
+    if (typeof value !== 'object' || value === null) return undefined
+    const account = (value as { account?: unknown }).account
+    return typeof account === 'string' && account !== '' ? account : undefined
+  } catch (error) {
+    // A missing or damaged preference must not block the login form.
+    void (error as NodeJS.ErrnoException).code
+    return undefined
+  }
+}
+
+/**
+ * Remember or forget the account. The password is never written.
+ * @param home - Product harness home.
+ * @param account - Account to keep, or undefined to remove the preference.
+ */
+export async function writeRememberedAccount(home: string, account: string | undefined): Promise<void> {
+  const path = join(home, REMEMBERED_ACCOUNT_FILE)
+  if (account === undefined || account === '') {
+    await rm(path, { force: true })
+    return
+  }
+  await mkdir(home, { recursive: true })
+  await writeFile(path, `${JSON.stringify({ account })}\n`, { encoding: 'utf8', mode: 0o600 })
+  await chmod(path, 0o600)
+}
+
+/**
+ * Store the COS session for the next launch.
+ * @param home - product harness home.
+ * @param session - token and display profile.
+ */
+export async function writeStoredSession(home: string, session: CosSession): Promise<void> {
+  await mkdir(home, { recursive: true })
+  const path = join(home, COS_SESSION_FILE)
+  await writeFile(path, `${JSON.stringify(session)}\n`, { encoding: 'utf8', mode: 0o600 })
+  await chmod(path, 0o600)
+}
+
+/**
+ * Exchange an account and password for a profile and token.
+ * @param origin - COS origin without a path.
+ * @param account - login account.
+ * @param password - typed password. The request sends its MD5 hex, the same value the COS web client
+ * submits. The typed password is not stored.
+ * @param fetchImpl - HTTP implementation.
+ * @returns the session.
+ */
+export async function loginCos(origin: string, account: string, password: string, fetchImpl: typeof fetch = fetch): Promise<CosSession> {
+  const body = new URLSearchParams({ account, password: cosLoginPassword(password), grant_type: 'password' })
+  const login = await fetchImpl(`${origin}/api/oauth/Login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body,
+  })
+  const loginPayload = await readAction(login)
+  const token = typeof loginPayload.data === 'object' && loginPayload.data !== null
+    ? (loginPayload.data as { token?: unknown }).token
+    : undefined
+  if (!accepted(loginPayload.code) || typeof token !== 'string' || token === '') {
+    throw new Error(typeof loginPayload.msg === 'string' && loginPayload.msg !== '' ? loginPayload.msg : '登录失败')
+  }
+  const profile = await currentProfile(origin, token, fetchImpl)
+  return { ...profile, token }
+}
+
+/**
+ * Reload the profile when the stored token is still accepted.
+ * @param origin - COS origin.
+ * @param session - stored session.
+ * @param fetchImpl - HTTP implementation.
+ * @returns the refreshed session, or undefined when COS rejects the token.
+ */
+export async function restoreCosSession(
+  origin: string, session: CosSession, fetchImpl: typeof fetch = fetch,
+): Promise<CosSession | undefined> {
+  try {
+    const profile = await currentProfile(origin, session.token, fetchImpl)
+    return { ...profile, token: session.token }
+  } catch {
+    return undefined
+  }
+}
+
+async function currentProfile(origin: string, token: string, fetchImpl: typeof fetch): Promise<CosProfile> {
+  // An empty type selects the Web profile. Any supplied type is treated as App.
+  const response = await fetchImpl(`${origin}/api/oauth/CurrentUser`, {
+    headers: { Authorization: token },
+  })
+  const payload = await readAction(response)
+  if (!accepted(payload.code)) {
+    throw new Error(typeof payload.msg === 'string' && payload.msg !== '' ? payload.msg : '登录失败')
+  }
+  return profileFrom(payload.data)
+}
+
+async function readAction(response: Response): Promise<{ code?: unknown; msg?: unknown; data?: unknown }> {
+  if (!response.ok) throw new Error('登录失败')
+  const payload: unknown = await response.json()
+  if (typeof payload !== 'object' || payload === null) throw new Error('登录失败')
+  return payload as { code?: unknown; msg?: unknown; data?: unknown }
+}
+
+/** Inner digest the COS password granter hashes again with the account secret key. */
+function cosLoginPassword(password: string): string {
+  return createHash('md5').update(password, 'utf8').digest('hex')
+}
+
+function accepted(code: unknown): boolean {
+  return code === 200 || code === '200'
+}
+
+function profileFrom(value: unknown): CosProfile {
+  const record = userRecord(value)
+  if (record === undefined) throw new Error('登录成功，但没有读到用户信息')
+  return {
+    userId: record.userId,
+    userAccount: text(record.userAccount),
+    userName: text(record.userName),
+    headIcon: text(record.headIcon),
+    departmentName: text(record.departmentName),
+    organizeName: text(record.organizeName),
+  }
+}
+
+/** COS puts the display fields on `userInfo`. A flat record is accepted for callers that already unwrapped it. */
+function userRecord(value: unknown): (Record<string, unknown> & { userId: string }) | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const record = value as Record<string, unknown>
+  const nested = record.userInfo
+  const source = typeof nested === 'object' && nested !== null ? nested as Record<string, unknown> : record
+  if (typeof source.userId !== 'string' || source.userId === '') return undefined
+  return { ...source, userId: source.userId }
+}
+
+function isSession(value: unknown): value is CosSession {
+  if (typeof value !== 'object' || value === null) return false
+  const record = value as Record<string, unknown>
+  return typeof record.userId === 'string' && record.userId !== ''
+    && typeof record.token === 'string' && record.token !== ''
+    && typeof record.userAccount === 'string'
+    && typeof record.userName === 'string'
+    && typeof record.headIcon === 'string'
+    && typeof record.departmentName === 'string'
+    && typeof record.organizeName === 'string'
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
+
+async function readOptional(path: string): Promise<string> {
+  try {
+    return await readFile(path, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return ''
+    throw error
+  }
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await readFile(path)
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}

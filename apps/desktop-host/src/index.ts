@@ -1,5 +1,6 @@
 /** Launch the Desktop profile through the Web application and report its URL to Electron. */
 
+import { createRequire } from 'node:module'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { randomUUID } from 'node:crypto'
@@ -19,6 +20,16 @@ import { installPlatformSessionPublisher } from './platform-session.ts'
 import { installOperationDiagnostics } from './operation-diagnostics.ts'
 import { DesktopAuthenticationEnd, receiveDesktopSecret } from './authentication.ts'
 import * as DesktopAuthentication from '@deepseek-ai/dsh-host-authentication-desktop'
+
+const require = createRequire(import.meta.url)
+
+/** Product overlays resolved from this host's dependencies. */
+function brandPatches(): string[] {
+  return [
+    require.resolve('@deepseek-ai/dsh-client-ui-brand-zharness/cordis.patch.yml'),
+    require.resolve('@deepseek-ai/dsh-client-ui-brand-zharness/cordis.product.patch.yml'),
+  ]
+}
 
 async function main(): Promise<void> {
   const runId = randomUUID() as PluginOperationRunId
@@ -58,7 +69,7 @@ async function main(): Promise<void> {
     environment: loadLayeredEnv('dsh'),
     profile: 'desktop',
     resolvedProfile: { profile, installAnchor },
-    patchFiles: [],
+    patchFiles: brandPatches(),
     args: ['--no-open', '--host', '127.0.0.1', '--port', '0'],
     ...(pnpm === undefined ? {} : {
       packageManager: {

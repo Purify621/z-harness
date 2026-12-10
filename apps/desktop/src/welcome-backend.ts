@@ -21,7 +21,10 @@ export interface DesktopWelcomeBackend {
   readonly account: DesktopAccountBackend
   /** @param event - desktop-owned fields. @returns after local Host intake. */
   report(event: ProductEvent): Promise<void>
-  /** @returns Configured-key presence and the shared language and theme preferences, without credential values. */
+  /**
+   * @returns Configured-key presence and the shared language and theme preferences, without credential
+   * values. A missing `account/getState` route reports the official account as signed out.
+   */
   read(): Promise<WelcomeState>
   /** @returns The saved UI language without account or provider requests. */
   readLocalePreference(): Promise<string | null>
@@ -30,6 +33,14 @@ export interface DesktopWelcomeBackend {
    * @returns A safe write outcome without provider diagnostics.
    */
   save(apiKey: string): Promise<{ ok: boolean }>
+}
+
+/** HTTP failure from the owned Host. `status` is the response status. */
+class WelcomeHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`desktop welcome: Web request failed (HTTP ${String(status)})`)
+    this.name = 'WelcomeHttpError'
+  }
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -60,7 +71,7 @@ export function connectDesktopWelcome(
       headers: { 'content-type': 'application/json', cookie },
       body: JSON.stringify({ type: 'client-request', rpcId, method, payload: { args: request.args } }),
     })
-    if (!response.ok) throw new Error('desktop welcome: Web request failed')
+    if (!response.ok) throw new WelcomeHttpError(response.status)
     const envelope: unknown = await response.json()
     if (!record(envelope) || envelope.type !== 'server-response' || envelope.rpcId !== rpcId
       || !record(envelope.result) || envelope.result.ok !== true) {
@@ -121,8 +132,16 @@ export function connectDesktopWelcome(
       Object.assign(states, batch)
     }
     if (ref !== undefined && !record(states[ref])) throw new Error('desktop welcome: missing credential metadata')
+    // A profile that disables the official account service has no account/getState route.
+    // That product is signed out of the official account; other HTTP failures still stop startup.
+    let loggedIn = false
+    try {
+      loggedIn = (await account.state()).status === 'credential-stored'
+    } catch (error) {
+      if (!(error instanceof WelcomeHttpError) || error.status !== 404) throw error
+    }
     return {
-      loggedIn: (await account.state()).status === 'credential-stored',
+      loggedIn,
       hasApiKey: Object.values(states).some(value => record(value) && value.configured === true),
       writable: ref !== undefined && record(states[ref]) && states[ref].writable === true,
       localePreference: localePreference(namespaces),

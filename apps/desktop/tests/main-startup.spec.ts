@@ -28,6 +28,10 @@ vi.mock('../src/shared-texture/main.ts', () => ({
   createDesktopSharedTextures: () => ({ channel: { attach: () => () => false }, reset: sharedTextures.reset, dispose: async () => {} }),
 }))
 
+vi.mock('../src/product-session.ts', () => ({
+  installProductDataHome: vi.fn(),
+  prepareProductSession: vi.fn(async () => 'user-1'),
+}))
 vi.mock('../src/web-document.ts', () => ({
   serveWebDocument: vi.fn(), forwardWebRequest: vi.fn(),
   removeLegacyHostCookies: harness.removeLegacyHostCookies,
@@ -537,6 +541,17 @@ afterEach(async () => {
 })
 
 describe('desktop main startup', () => {
+  it('exits without a diagnostic when the login window is closed', async () => {
+    const { prepareProductSession } = await import('../src/product-session.ts')
+    const { CosLoginCancelled } = await import('../src/cos-login-api.ts')
+    vi.mocked(prepareProductSession).mockRejectedValueOnce(new CosLoginCancelled())
+    await import('../src/main.ts')
+    await harness.quitCompleted.promise
+    expect(writeCrashReport).not.toHaveBeenCalled()
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalledWith(expect.objectContaining({ title: zh.startupFailed }))
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalledWith(expect.objectContaining({ title: en.startupFailed }))
+  })
+
   it.each([true, false])('selects the package manager before Host startup (packaged=%s)', async (packaged) => {
     harness.app.isPackaged = packaged
     await readyForUpdate()

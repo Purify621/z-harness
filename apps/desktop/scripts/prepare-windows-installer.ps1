@@ -68,16 +68,31 @@ if ($TestProgress -or $CompileProgressOnly) {
     }
 }
 Add-Type -AssemblyName System.Drawing
+$brandRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../brand/assets'))
+$useBrand = $env:DSH_PRODUCT_BRAND -eq '1' -and (Test-Path -LiteralPath $brandRoot)
+$canvas = @{
+    'brand' = @(600, 196)
+    'brand-2x' = @(1200, 392)
+    'brand-dark' = @(600, 196)
+    'brand-dark-2x' = @(1200, 392)
+    'uninstaller-sidebar' = @(164, 314)
+}
 foreach ($asset in @('brand', 'brand-2x', 'brand-dark', 'brand-dark-2x', 'uninstaller-sidebar')) {
-    $image = [Drawing.Image]::FromFile((Join-Path $installerRoot "assets/$asset.png"))
+    $brandFile = Join-Path $brandRoot "$asset.png"
+    $sourceFile = if ($useBrand -and (Test-Path -LiteralPath $brandFile)) { $brandFile } else { Join-Path $installerRoot "assets/$asset.png" }
+    $image = [Drawing.Image]::FromFile($sourceFile)
     try {
-        $bitmap = [Drawing.Bitmap]::new($image.Width, $image.Height, [Drawing.Imaging.PixelFormat]::Format24bppRgb)
+        $width = [int]$canvas[$asset][0]
+        $height = [int]$canvas[$asset][1]
+        $bitmap = [Drawing.Bitmap]::new($width, $height, [Drawing.Imaging.PixelFormat]::Format24bppRgb)
         try {
             $graphics = [Drawing.Graphics]::FromImage($bitmap)
             try {
                 $background = if ($asset -like '*dark*') { [Drawing.Color]::FromArgb(21, 21, 23) } else { [Drawing.Color]::White }
                 $graphics.Clear($background)
-                $graphics.DrawImage($image, 0, 0, $image.Width, $image.Height)
+                $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                $graphics.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+                $graphics.DrawImage($image, 0, 0, $width, $height)
             } finally { $graphics.Dispose() }
             $bitmap.Save((Join-Path $output "$asset.bmp"), [Drawing.Imaging.ImageFormat]::Bmp)
         } finally { $bitmap.Dispose() }

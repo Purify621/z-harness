@@ -198,8 +198,8 @@ describe('SidebarRoot.module.css', () => {
     expect(declarations('.collapsed :where(:scope, *) .newSession')?.get('width')).toBe('36px')
   })
 
-  it('keeps full-size brand artwork with a compact mark-to-name gap', () => {
-    expect(declarations('.brandIdentity')?.get('gap')).toBe('5px')
+  it('keeps the brand mark on the text height with space before the name', () => {
+    expect(declarations('.brandIdentity')?.get('gap')).toBe('8px')
     expect(declarations('.brandIdentity')?.get('height')).toBe('24px')
     expect(declarations('.brandName')?.get('height')).toBe('24px')
     expect(declarations('.brandName')?.get('line-height')).toBe('24px')

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { app, BrowserWindow, ipcMain, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent } from 'electron'
 import type { DesktopLocale } from './locale.ts'
+import { activeProductBrand } from './brand.ts'
 import { WELCOME_IPC, type WelcomeOperations } from './welcome-api.ts'
 
 /**
@@ -14,6 +15,7 @@ import { WELCOME_IPC, type WelcomeOperations } from './welcome-api.ts'
  * @returns sandboxed window options with a locale-only preload.
  */
 export function welcomeWindowOptions(platform: NodeJS.Platform, locale: DesktopLocale): BrowserWindowConstructorOptions {
+  const brand = activeProductBrand()
   return {
     width: 600,
     height: 700,
@@ -38,7 +40,14 @@ export function welcomeWindowOptions(platform: NodeJS.Platform, locale: DesktopL
     } as const : {}),
     webPreferences: {
       preload: fileURLToPath(new URL('./preload-welcome.cjs', import.meta.url)),
-      additionalArguments: [`--dsh-welcome-locale=${locale.id}`],
+      additionalArguments: [
+        `--dsh-welcome-locale=${locale.id}`,
+        ...(brand === undefined ? [] : [
+          `--dsh-welcome-display-name=${brand.displayName}`,
+          `--dsh-welcome-slogan=${brand.slogan}`,
+          '--dsh-welcome-mark=assets/brand-logo.png',
+        ]),
+      ],
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
@@ -123,7 +132,6 @@ export async function openWelcomeWindow(locale: DesktopLocale, operations: Welco
     if (!window.isDestroyed()) window.destroy()
     throw error
   }
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Another window can replace ownership during loadFile.
   if (active && !window.isDestroyed()) {
     window.show()
     void operations.analytics?.('auth_page_view', {})

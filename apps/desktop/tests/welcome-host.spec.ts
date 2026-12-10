@@ -104,6 +104,30 @@ describe('desktop welcome Web operations', () => {
     expect(host.send).not.toHaveBeenCalled()
   })
 
+  it('treats a missing official account route as signed out', async () => {
+    const host = transport()
+    const send = host.send.getMockImplementation()!
+    host.send.mockImplementation(async (input, init) => {
+      const body = JSON.parse(init!.body as string) as { method: string }
+      if (body.method === 'account/getState') return new Response('not found', { status: 404 })
+      return send(input, init)
+    })
+    host.keys.set('EXAMPLE_API_KEY', 'custom-key')
+    const backend = connectDesktopWelcome(url, cookie, host.send)
+    expect(await backend.read()).toMatchObject({ loggedIn: false, hasApiKey: true })
+  })
+
+  it('reports the HTTP status when the official account route fails', async () => {
+    const host = transport()
+    const send = host.send.getMockImplementation()!
+    host.send.mockImplementation(async (input, init) => {
+      const body = JSON.parse(init!.body as string) as { method: string }
+      if (body.method === 'account/getState') return new Response('handler failure', { status: 500 })
+      return send(input, init)
+    })
+    await expect(connectDesktopWelcome(url, cookie, host.send).read()).rejects.toThrow('desktop welcome: Web request failed (HTTP 500)')
+  })
+
   it('keeps provider diagnostics out of failures and rejects unmatched RPC envelopes', async () => {
     const host = transport()
     const backend = connectDesktopWelcome(url, cookie, host.send)

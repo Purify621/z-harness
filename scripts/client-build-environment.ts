@@ -125,12 +125,29 @@ export function repositoryClientBuildEnvironment(
   delete inherited.DSH_CLIENT_GIT_DIRTY
   delete inherited.DSH_CLIENT_VERSION
   const dirty = repositoryGitDirty(root)
-  return {
+  return withProductTitle(root, {
     ...inherited,
     DSH_CLIENT_COMMIT_HASH: repositoryCommitHash(root, environment),
     ...(dirty === true ? { DSH_CLIENT_GIT_DIRTY: 'true' } : {}),
     DSH_CLIENT_VERSION: repositoryVersion(root),
+  })
+}
+
+/**
+ * Overlay the fork window title when this checkout has a product brand.
+ * A root without brand/product.json keeps the environment unchanged.
+ * @param root - repository root that may contain brand/product.json.
+ * @param environment - public client environment already selected for the build.
+ * @returns the same environment, or a copy whose window title is the product name.
+ */
+export function withProductTitle<T extends ClientBuildEnvironment>(root: string, environment: T): T {
+  const path = resolve(root, 'brand', 'product.json')
+  if (!existsSync(path)) return environment
+  const value: unknown = JSON.parse(readFileSync(path, 'utf8'))
+  if (!isObject(value) || typeof value.displayName !== 'string' || value.displayName === '') {
+    throw new Error('brand/product.json displayName must be a non-empty string')
   }
+  return { ...environment, DSH_CLIENT_TITLE: value.displayName }
 }
 
 /**
