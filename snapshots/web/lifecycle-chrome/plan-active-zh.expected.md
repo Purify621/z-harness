@@ -6,7 +6,7 @@
   - button "自动化任务"
   - button "从侧边栏取消固定自动化任务"
   - button "更多"
-- text: 工作区
+- text: 我的任务
 - button "搜索会话"
 - textbox "搜索会话名称"
 - button "视图选项"
@@ -17,7 +17,7 @@
 - button "账号菜单": 更多
 - banner:
   - button "打开右侧边栏"
-- text: 智变无限全球领先 预览版
+- text: 智变无限，全球领先
 - button "选择工作区": workspace
 - button "标准模式"
 - textbox "描述你想要构建的内容, / 调用指令, @ 文件或对话"

@@ -5,6 +5,12 @@
   disabled: true
 - id: ui-account-notifications
   disabled: true
+- id: ui-plugin-manager
+  disabled: true
+- id: ui-schedule
+  disabled: true
+- id: entry-customization
+  disabled: true
 - id: llm-deepseek
   disabled: true
 - id: llm-deepseek-account
@@ -13,9 +19,13 @@
   config:
     provider: qwen
     model: qwen3.8-flash-next
+# Session logs and the workspace catalog are per signed-in user. An empty new catalog rebuilds workspaces from that user's sessions.
 - id: session-persistence-jsonl
   config:
     root: !!js dshHomePath('users/' + (process.env.DSH_ZJH_USER_ID || 'signed-out') + '/sessions')
+- id: storage-json
+  config:
+    root: !!js dshHomePath('users/' + (process.env.DSH_ZJH_USER_ID || 'signed-out') + '/storages')
 - insert:
     - id: llm-pi-ai-qwen
       name: '@deepseek-ai/dsh-llm-pi-ai/provider'

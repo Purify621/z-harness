@@ -263,6 +263,20 @@ describe('sidebar global panels', () => {
     expect(view.getByRole('heading', { name: 'Beta content' })).toBeTruthy()
   })
 
+  it('folds the sidebar for an autofold panel and folds it again when that panel is clicked', async () => {
+    const { runtime, locale, layout, view } = await bench()
+    await mountPanels(runtime, locale)
+    runtime.slots.register({ name: 'sidebar.autofold', id: ALPHA }, () => null)
+    const navigation = await view.findByRole('navigation', { name: 'Global panels' })
+    const alpha = within(navigation).getByRole('button', { name: 'Alpha panel' })
+    fireEvent.click(alpha)
+    expect(layout.selectPanel).toHaveBeenCalledOnce()
+    expect(layout.toggleSidebar).toHaveBeenCalledOnce()
+    fireEvent.click(alpha)
+    expect(layout.selectPanel).toHaveBeenCalledOnce()
+    expect(layout.toggleSidebar).toHaveBeenCalledTimes(2)
+  })
+
   it('refreshes locale labels without re-registering icons or changing plain labels', async () => {
     const { runtime, locale, view } = await bench()
     await mountPanels(runtime, locale)

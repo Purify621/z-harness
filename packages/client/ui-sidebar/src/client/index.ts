@@ -1,7 +1,7 @@
 /** Registers the sidebar shell and global panel navigation. */
 import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
@@ -47,6 +47,26 @@ interface WorkspaceNavigation {
 /** Services required by the sidebar plugin. */
 export const inject = ['slots', 'layout', 'uiWorkspace', 'locale', 'shortcuts']
 
+/**
+ * Panel ids that collapse the sidebar while selected. The snapshot keeps its
+ * previous array while the ids are unchanged, so a selector can return it.
+ * @param ctx - client root that owns the slot registry.
+ * @returns the autofold id source.
+ */
+function autofoldPanels(ctx: ClientContext): ObservableSnapshot<readonly string[]> {
+  let cached: readonly string[] = []
+  return {
+    getSnapshot: () => {
+      const next = ctx.slots.entriesOfSlot('sidebar.autofold').flatMap(entry =>
+        entry.options.id === undefined ? [] : [String(entry.options.id)])
+      if (cached.length === next.length && cached.every((id, index) => id === next[index])) return cached
+      cached = next
+      return cached
+    },
+    subscribe: listener => ctx.slots.subscribe('sidebar.autofold', listener),
+  }
+}
+
 /** Registers the sidebar shell and its service callbacks.
  * @param ctx - Client root context.
  */
@@ -83,7 +103,7 @@ export function apply(ctx: ClientContext): void {
     selectPanel: (id) => { ctx.layout.selectPanel(id) },
     setPinned: panelPins.setPinned,
     trackEntryClick: (attributes) => { ctx.get('productAnalytics')?.track('sidebar_menu_click', attributes) },
-    hooks: { panels, shortcuts: ctx.shortcuts.catalog, entryPins: panelPins.unpinned, entryActions },
+    hooks: { panels, shortcuts: ctx.shortcuts.catalog, entryPins: panelPins.unpinned, entryActions, autofoldPanels: autofoldPanels(ctx) },
   })
   ctx.slots.inject('sidebar', function* () {
     yield ctx.slots.registerFactory({
@@ -101,6 +121,7 @@ export function apply(ctx: ClientContext): void {
         'sidebar.brand.mark': { kind: 'single', scope: 'root' },
         'sidebar.brand.name': { kind: 'single', scope: 'root' },
         'sidebar.toggle.badge': { kind: 'single', scope: 'root' },
+        'sidebar.autofold': { kind: 'list', scope: 'root' },
         'sidebar.panellist.actions': { kind: 'list', scope: 'root' },
         'sidebar.workspaces': { kind: 'single', scope: 'root', inject: SIDEBAR_SECTION_INJECT },
         'sidebar.settings': { kind: 'single', scope: 'root' },

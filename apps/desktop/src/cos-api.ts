@@ -87,6 +87,51 @@ export async function readProductServices(): Promise<ProductServices> {
 }
 
 /**
+ * Web app origin for the embedded COS page.
+ * The API listens on port 30000; the web app is the same host without that port.
+ * @param apiOrigin - COS API origin from the service file.
+ * @returns an HTTP origin with no path.
+ */
+export function cosWebOrigin(apiOrigin: string): string {
+  const url = new URL(apiOrigin)
+  if (url.port === '30000') url.port = ''
+  return url.origin
+}
+
+/** Prefix the embedded page preload reads. The token stays in this argument and never reaches the app renderer. */
+export const COS_PAGE_TOKEN_ARGUMENT = '--dsh-cos-token='
+
+/**
+ * Build the preload argument for one stored token.
+ * @param token - COS token kept in the main process.
+ * @returns one argv item.
+ * @throws when the token cannot be one argv item.
+ */
+export function cosPageTokenArgument(token: string): string {
+  if (token.length === 0 || token.length > 4096 || /[\u0000\r\n]/.test(token)) {
+    throw new Error('COS token cannot be passed to the embedded page')
+  }
+  return `${COS_PAGE_TOKEN_ARGUMENT}${token}`
+}
+
+/**
+ * Whether a document URL stays on the embedded COS web origin.
+ * @param url - navigation target.
+ * @param webOrigin - allowed COS web origin.
+ * @returns true when the URL is that origin and carries no credentials.
+ */
+export function cosPageNavigationAllowed(url: string, webOrigin: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return parsed.origin === webOrigin && parsed.username === '' && parsed.password === ''
+  } catch (error: unknown) {
+    // A malformed navigation target is not the COS web app.
+    void error
+    return false
+  }
+}
+
+/**
  * Display fields for the signed-in user.
  * @param profile - stored COS profile.
  * @param origin - COS origin used to resolve a relative avatar path.

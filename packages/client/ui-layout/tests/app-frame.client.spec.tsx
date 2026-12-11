@@ -298,16 +298,25 @@ describe('AppFrame', () => {
     expect(queryByTestId('shell.leading-content')).toBeNull()
   })
 
-  it('switches only the keyed main outlet when the active panel changes', () => {
+  it('keeps the conversation mounted and hides it while another main panel is selected', () => {
     selectedSessionTitle = 'Session title'
-    const { instance, frame, slotCalls, getByTestId } = mountFrame()
+    const { instance, frame, slotCalls, getAllByTestId } = mountFrame()
     const sessionId = selectedSession
     const layoutInfo = instance.getSnapshot().layoutInfo
     for (const panelId of ['panel-a' as MainPanelId, 'panel-b' as MainPanelId, null]) {
       slotCalls.length = 0
       act(() => { instance.actions.selectPanel(panelId) })
-      expect(slotCalls).toEqual([{ key: 'main', props: {}, options: { entryKey: panelId ?? 'conversation' } }])
-      expect(getByTestId('main-content').getAttribute('data-entry-key')).toBe(panelId ?? 'conversation')
+      const mainCalls = panelId === null
+        ? [{ key: 'main', props: {}, options: { entryKey: 'conversation' } }]
+        : [
+          { key: 'main', props: {}, options: { entryKey: 'conversation' } },
+          { key: 'main', props: {}, options: { entryKey: panelId } },
+        ]
+      expect(slotCalls).toEqual(mainCalls)
+      expect(getAllByTestId('main-content').map(node => node.getAttribute('data-entry-key'))).toEqual(
+        panelId === null ? ['conversation'] : ['conversation', panelId],
+      )
+      expect(frame.querySelector('[data-retained-main="conversation"]')?.hasAttribute('hidden')).toBe(panelId !== null)
       expect(instance.getSnapshot().panelInfo).toEqual({ activePanelId: panelId })
       expect(instance.getSnapshot().layoutInfo).toBe(layoutInfo)
       expect(tracks(frame)).toEqual([280, 0])

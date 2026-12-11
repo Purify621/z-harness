@@ -8,8 +8,9 @@
   transform: translateY(1px);
 }
 
+/* The wordmark's ink starts a pixel above the 26px title, so it moves down by that pixel. */
 .mark[data-align='hero'] {
-  transform: translateY(2px);
+  transform: translateY(1px);
 }
 
 .name {

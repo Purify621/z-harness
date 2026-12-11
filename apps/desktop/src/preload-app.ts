@@ -14,6 +14,9 @@ import { createDesktopBrowserBridge } from './preload-browser.ts'
 import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
 import { createSharedTextureClientExport } from './shared-texture/preload.ts'
 
+/** Window-content rectangle for the embedded COS page. It carries no credentials. */
+interface CosPageBounds { x: number; y: number; width: number; height: number }
+
 function createProductApi(): DshDesktopProductApi {
   return {
     protocolVersion: 1,
@@ -120,6 +123,11 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
   contextBridge.exposeInMainWorld('dshProductUser', {
     read: () => ipcRenderer.invoke(DESKTOP_IPC.productUser) as Promise<unknown>,
     signOut: () => ipcRenderer.invoke(DESKTOP_IPC.productSignOut) as Promise<void>,
+  })
+  contextBridge.exposeInMainWorld('dshCosPage', {
+    show: (bounds: CosPageBounds) => ipcRenderer.invoke(DESKTOP_IPC.cosPageShow, bounds) as Promise<void>,
+    setBounds: (bounds: CosPageBounds) => ipcRenderer.invoke(DESKTOP_IPC.cosPageBounds, bounds) as Promise<void>,
+    hide: () => ipcRenderer.invoke(DESKTOP_IPC.cosPageHide) as Promise<void>,
   })
   contextBridge.exposeInMainWorld('dshDesktopBoot', {
     ready: () => ipcRenderer.invoke(DESKTOP_IPC.boot) as Promise<unknown>,

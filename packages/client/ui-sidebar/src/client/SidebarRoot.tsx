@@ -52,8 +52,8 @@ type PanelRowProps =
   Pick<SidebarPanelMetadata, 'id' | 'label'>
   & Pick<SidebarSectionOwnerProps, 'wide'>
   & Pick<PropsRuntime<'sidebar'>, 'usePanelInfo'>
-  & Pick<InjectFace<SidebarRootInjected>, 'selectPanel' | 'trackEntryClick' | 'setPinned'>
-  & { readonly unpinLabel: string; readonly unpinTooltip: string; readonly canUnpin: boolean }
+  & Pick<InjectFace<SidebarRootInjected>, 'selectPanel' | 'trackEntryClick' | 'setPinned' | 'toggleSidebar'>
+  & { readonly unpinLabel: string; readonly unpinTooltip: string; readonly canUnpin: boolean; readonly autofold: boolean }
   & PropsRenderFactories
 
 /** Analytics category of an official panel; other panels are never reported. */
@@ -64,7 +64,8 @@ function officialEntry(id: string): 'plugin' | 'cron' | undefined {
 
 /** Each panel row subscribes only to its own selection state. */
 function PanelRow({
-  id, label, wide, unpinLabel, unpinTooltip, canUnpin, usePanelInfo, selectPanel, setPinned, trackEntryClick, renderFactorySlot,
+  id, label, wide, unpinLabel, unpinTooltip, canUnpin, autofold,
+  usePanelInfo, selectPanel, toggleSidebar, setPinned, trackEntryClick, renderFactorySlot,
 }: PanelRowProps) {
   const active = usePanelInfo(info => info.activePanelId === id)
   const trailing = useId()
@@ -78,6 +79,7 @@ function PanelRow({
           aria-describedby={trailing}
           aria-current={active ? 'page' : undefined}
           onClick={() => {
+            if (active && autofold) { toggleSidebar(); return }
             const entry = officialEntry(id)
             if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar' })
             selectPanel(id)
@@ -158,6 +160,7 @@ export function SidebarRoot({
   usePanels,
   useEntryPins,
   useEntryActions,
+  useAutofoldPanels,
   useShortcuts,
   usePanelInfo,
   t,
@@ -168,6 +171,7 @@ export function SidebarRoot({
   const unpinned = useEntryPins(ids => ids)
   const activePanelId = usePanelInfo(info => info.activePanelId)
   const hasEntryActions = useEntryActions(registered => registered)
+  const autofold = useAutofoldPanels(ids => ids)
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'sidebar.left.toggle'))
   const newShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.new'))
   // A page whose access snapshot excludes starting a Session offers no New Session affordance.
@@ -184,6 +188,19 @@ export function SidebarRoot({
   }, [collapsed, drawer])
   const windowsTitlebar = document.documentElement.hasAttribute('data-windows-titlebar')
   const wide = drawer || (windowsTitlebar ? !collapsed : !collapsed || !settled)
+  const managedPanel = activePanelId !== null && autofold.includes(activePanelId)
+  const managedBefore = useRef(false)
+  const restoreSidebar = useRef(false)
+  useEffect(() => {
+    if (managedPanel && !managedBefore.current) {
+      restoreSidebar.current = !collapsed
+      if (!collapsed) toggleSidebar()
+    } else if (!managedPanel && managedBefore.current) {
+      if (restoreSidebar.current && collapsed) toggleSidebar()
+      restoreSidebar.current = false
+    }
+    managedBefore.current = managedPanel
+  }, [managedPanel, collapsed, toggleSidebar])
   const [scrollHandoff] = useState(createScrollHandoff)
   const sectionHookContext = useMemo<SidebarSectionHookContext>(
     () => ({ useSectionScroller: scrollHandoff.useSectionScroller }), [scrollHandoff],
@@ -402,9 +419,11 @@ export function SidebarRoot({
                   unpinLabel={t('panels.unpin', { name: label })}
                   unpinTooltip={t('panels.unpinTooltip')}
                   canUnpin={hasEntryActions && id !== FIXED_PANEL_ID}
+                  autofold={autofold.includes(id)}
                   setPinned={setPinned}
                   usePanelInfo={usePanelInfo}
                   selectPanel={selectPanel}
+                  toggleSidebar={toggleSidebar}
                   trackEntryClick={trackEntryClick}
                   renderFactorySlot={renderFactorySlot}
                 />

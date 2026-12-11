@@ -38,6 +38,9 @@ describe('AppFrame.module.css', () => {
     expect(material).toContain('var(--dsw-specific-sidebar-tint);')
     expect(rule(fullscreen)).toBe('--dsh-sidebar-fullscreen-fill: var(--dsw-specific-sidebar-fill);')
     expect(rule('.sidebarCol')).toContain('background: var(--dsw-specific-sidebar-fill);')
+    expect(rule('.retainedMain')).toContain('flex: 1 1 auto;')
+    expect(rule('.retainedMain[hidden]')).toBe('display: none !important;')
+    expect(rule('.panelHost')).toContain('flex: 1 1 auto;')
   })
 
   it('transitions the registered fill color without positioning the column', () => {

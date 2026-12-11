@@ -6,7 +6,7 @@ describe('product brand', () => {
   it('reads the checkout brand file', () => {
     expect(readProductBrand()).toMatchObject({
       displayName: '智界4.0',
-      slogan: '智变无限全球领先',
+      slogan: '智变无限，全球领先',
       packageName: 'zharness',
       appId: 'app.zharness.desktop',
       userDataName: 'zharness',
@@ -18,7 +18,7 @@ describe('product brand', () => {
     const locale = brandLocale(resolveDesktopLocale('zh-CN'), brand)
     expect(locale.messages.welcomeTitle).toBe('智界4.0')
     expect(locale.messages.aboutMenu).toBe('关于 智界4.0')
-    expect(locale.messages.welcomeDescription).toBe('智变无限全球领先')
+    expect(locale.messages.welcomeDescription).toBe('智变无限，全球领先')
     expect(locale.messages.quit).toBe('退出')
   })
 

@@ -36,6 +36,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     /** Non-interactive notification inside the collapsed sidebar expand button. */
     'sidebar.toggle.badge': { kind: 'single'; scope: 'root'; owner: Record<never, never> }
     /**
+     * Panels that collapse the sidebar while selected. The list id is the panel id.
+     * Leaving the panel restores the sidebar when this selection closed it.
+     */
+    'sidebar.autofold': { kind: 'list'; scope: 'root'; owner: Record<never, never> }
+    /**
      * Brand mark rendered in the expanded brand row and collapsed rail.
      * Declared by this package's `sidebar` entry; deployments may replace
      * the shell's fish fallback without replacing the surrounding controls.
@@ -258,6 +263,8 @@ export type SidebarRootInjected = {
     entryPins: ObservableSnapshot<readonly string[]>
     /** Whether `sidebar.panellist.actions` has registrations. */
     entryActions: ObservableSnapshot<boolean>
+    /** Panel ids that collapse the sidebar while selected and restore it on return. */
+    autofoldPanels: ObservableSnapshot<readonly string[]>
   }
 }
 

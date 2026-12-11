@@ -22,7 +22,7 @@ export const zh = {
   'shortcut.directoryBusy': '正在选择或添加工作区',
   'shortcut.noCompletedTurn': '当前会话没有已结束的轮次',
   'shortcut.forkFailed': '无法分叉会话，请重试',
-  'section.workspaces': '工作区',
+  'section.workspaces': '我的任务',
   'section.sessions': '会话',
   'viewOptions.label': '视图选项',
   'groupBy.label': '分组方式',

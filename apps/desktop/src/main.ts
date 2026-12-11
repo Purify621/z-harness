@@ -74,7 +74,8 @@ import { DesktopQuitConfirmation } from './quit-confirmation.ts'
 import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 import { activeProductBrand, brandLocale, installProductBrand } from './brand.ts'
-import { clearStoredSession, productDshHome, productUserView, readProductServices, readStoredSession, SESSION_USER_ENV } from './cos-api.ts'
+import { clearStoredSession, cosWebOrigin, productDshHome, productUserView, readProductServices, readStoredSession, SESSION_USER_ENV } from './cos-api.ts'
+import { DesktopCosPage } from './cos-page-view.ts'
 import { CosLoginCancelled } from './cos-login-api.ts'
 import { closeProductLoginWindow, hasProductLoginWindow } from './cos-login-window.ts'
 import { installProductDataHome, prepareProductSession } from './product-session.ts'
@@ -565,6 +566,12 @@ async function main(): Promise<void> {
     navigation = next
     return next.promise
   }
+  const cosPage = new DesktopCosPage(join(app.getAppPath(), 'lib', 'preload-cos-page.cjs'), async () => {
+    const stored = await readStoredSession(productDshHome())
+    if (stored === undefined) return undefined
+    const services = await readProductServices()
+    return { token: stored.token, webOrigin: cosWebOrigin(services.cosOrigin) }
+  })
   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : 'darwin',
     owner => isMandatory() || updateOverlays.input(owner).blocked)
@@ -1049,9 +1056,22 @@ async function main(): Promise<void> {
   })
   ipcMain.handle(DESKTOP_IPC.productSignOut, async (event) => {
     assertProductSender(event)
+    cosPage.dispose()
     await clearStoredSession(productDshHome())
     app.relaunch()
     quitWithoutConfirmation()
+  })
+  ipcMain.handle(DESKTOP_IPC.cosPageShow, (event, bounds: unknown) => {
+    const owner = assertProductSender(event)
+    return cosPage.show(owner, platformBounds(bounds))
+  })
+  ipcMain.handle(DESKTOP_IPC.cosPageBounds, (event, bounds: unknown) => {
+    assertProductSender(event)
+    cosPage.setBounds(platformBounds(bounds))
+  })
+  ipcMain.handle(DESKTOP_IPC.cosPageHide, (event) => {
+    assertProductSender(event)
+    cosPage.hide()
   })
   ipcMain.handle(DESKTOP_IPC.onboardingApiKey, async (event) => {
     assertProductSender(event)
@@ -1342,8 +1362,6 @@ async function main(): Promise<void> {
       enteredWorkspace && !isMandatory(), () => { focusPrimaryWindow() }),
     { type: 'separator' },
     { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
-    ...process.platform === 'darwin' || process.platform === 'win32'
-      ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
     { type: 'separator' },
     ...development ? [
       { label: currentDesktopLocale().messages.reloadPageMenu, role: 'reload' as const },
@@ -1667,6 +1685,7 @@ async function main(): Promise<void> {
         throw error
       }),
       platformView.dispose(),
+      Promise.resolve(cosPage.dispose()),
       disposeFileDrag(),
     ].map(cleanup => cleanup.catch((error: unknown) => { console.error(error) })))
       .then(() => { app.quit() })

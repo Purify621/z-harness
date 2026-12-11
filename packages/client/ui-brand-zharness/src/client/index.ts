@@ -5,7 +5,10 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import { BrandMark, BrandName, NS } from './Brand.tsx'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import { BrandMark, BrandName, COS_PANEL_ID, NS } from './Brand.tsx'
+import { CosPage } from './CosPage.tsx'
+import { CosSystemIcon } from './CosSystemIcon.tsx'
 import { de, en, es, fr, ja, pt, ru, zh, type BrandKey } from './locales.ts'
 import { ProductUserLauncher } from './ProductUser.tsx'
 import { createProductUserSource, requestProductSignOut } from './product-user.ts'
@@ -19,6 +22,9 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 /** Rank below the default so this identity wins when another brand is also registered. */
 const BRAND_PRIORITY = -10
+
+/** Sidebar entry and main panel for the embedded COS page. */
+const PANEL_ID = COS_PANEL_ID as MainPanelId
 
 /** Services this plugin reads: slot registry and locale dictionaries. */
 export const inject = ['slots', 'locale']
@@ -44,4 +50,21 @@ export function apply(ctx: ClientContext): void {
       name: 'settings.launcher', locale: NS, inject: () => ({ hooks: { productUser }, signOut: requestProductSignOut }),
     }, ProductUserLauncher)
   })
+  const t = ctx.locale.bind(NS)
+  ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+    name: 'sidebar.panellist',
+    id: PANEL_ID,
+    order: 0,
+    locale: NS,
+    label: () => t('cos.panel'),
+  }, CosSystemIcon))
+  ctx.slots.inject('main', () => ctx.slots.register({
+    name: 'main',
+    key: PANEL_ID,
+    locale: NS,
+  }, CosPage))
+  ctx.slots.inject('sidebar.autofold', () => ctx.slots.register({
+    name: 'sidebar.autofold',
+    id: PANEL_ID,
+  }, () => null))
 }

@@ -55,11 +55,17 @@ function CenterColumn(props: { children?: ReactNode; inert: boolean }) {
   return <div className={css.centerCol} {...inertProps(props.inert)}>{props.children}</div>
 }
 
-/** Subscribe to the main key without subscribing the column frame to each panel id. */
+/**
+ * Subscribe to the main key without subscribing the column frame to each panel id.
+ * The conversation stays mounted and is only hidden, so returning to it keeps scroll and view state.
+ */
 function MainPanel({ usePanelInfo, renderSlot }: Pick<PropsRuntime<'root'>, 'usePanelInfo'> & PropsRenderSlots<'main'>) {
   const panelId = usePanelInfo(info => info.activePanelId)
   return <div className={css.mainPanel} data-global-panel={panelId !== null || undefined}>
-    {renderSlot('main', {}, { entryKey: panelId ?? 'conversation' })}
+    <div className={css.retainedMain} hidden={panelId !== null} data-retained-main="conversation">
+      {renderSlot('main', {}, { entryKey: 'conversation' })}
+    </div>
+    {panelId === null ? null : <div className={css.panelHost}>{renderSlot('main', {}, { entryKey: panelId })}</div>}
   </div>
 }
 

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { clearStoredSession, ensureQwenApiKey, loginCos, productUserView, readProductServices, readRememberedAccount, readStoredSession, restoreCosSession, sessionDirectoryId, writeRememberedAccount, writeStoredSession, type CosSession } from '../src/cos-api.ts'
+import { clearStoredSession, cosPageNavigationAllowed, cosPageTokenArgument, cosWebOrigin, ensureQwenApiKey, loginCos, productUserView, readProductServices, readRememberedAccount, readStoredSession, restoreCosSession, sessionDirectoryId, writeRememberedAccount, writeStoredSession, type CosSession } from '../src/cos-api.ts'
 
 const origin = 'http://10.10.0.225:30000'
 const profile = {
@@ -30,6 +30,16 @@ describe('COS login', () => {
     const services = await readProductServices()
     expect(services.cosOrigin).toBe(origin)
     expect(services.qwenApiKey.startsWith('sk-')).toBe(true)
+    expect(cosWebOrigin(origin)).toBe('http://10.10.0.225')
+    expect(cosWebOrigin('https://cos.example')).toBe('https://cos.example')
+  })
+
+  it('keeps the embedded page on the COS web origin and passes the token as one argument', () => {
+    expect(cosPageTokenArgument('abc.def')).toBe('--dsh-cos-token=abc.def')
+    expect(() => cosPageTokenArgument('line\nbreak')).toThrow('COS token cannot be passed to the embedded page')
+    expect(cosPageNavigationAllowed('http://10.10.0.225/home', 'http://10.10.0.225')).toBe(true)
+    expect(cosPageNavigationAllowed('http://evil.test/', 'http://10.10.0.225')).toBe(false)
+    expect(cosPageNavigationAllowed('http://user:pw@10.10.0.225/', 'http://10.10.0.225')).toBe(false)
   })
 
   it('stores the Qwen key once', async () => {

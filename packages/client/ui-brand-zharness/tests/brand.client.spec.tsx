@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { Context } from '@deepseek-ai/cordis'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apply as hostApply } from '../src/index.ts'
 import { BrandMark, BrandName } from '../src/client/Brand.tsx'
+import { CosPage } from '../src/client/CosPage.tsx'
 import { apply, inject } from '../src/client/index.ts'
 import { ProductUserLauncher } from '../src/client/ProductUser.tsx'
 import { createProductUserSource, requestProductSignOut, type ProductUserView } from '../src/client/product-user.ts'
@@ -34,6 +35,8 @@ describe('product brand plugin', () => {
     cleanup()
     const hero = render(<BrandMark size={28} t={translate} />)
     expect(hero.getByRole('img').getAttribute('data-align')).toBe('hero')
+    expect(hero.getByRole('img').getAttribute('width')).toBe('93')
+    expect(hero.getByRole('img').getAttribute('height')).toBe('34')
     cleanup()
     expect(render(<BrandMark size={24} t={translate} />).getByRole('img').hasAttribute('data-align')).toBe(false)
     cleanup()
@@ -43,7 +46,7 @@ describe('product brand plugin', () => {
   it('fills the brand slots and removes them on teardown', async () => {
     const ctx = new Context()
     await ctx.plugin(SlotRegistry).await()
-    ctx.provide('locale', { register: () => () => {} })
+    ctx.provide('locale', { register: () => () => {}, bind: () => (key: string) => key })
     const slots = ctx.get('slots') as SlotRegistry
     const declare = () => slots.register({
       name: 'root',
@@ -60,7 +63,7 @@ describe('product brand plugin', () => {
   it('occupies the settings launcher and removes it on teardown', async () => {
     const ctx = new Context()
     await ctx.plugin(SlotRegistry).await()
-    ctx.provide('locale', { register: () => () => {} })
+    ctx.provide('locale', { register: () => () => {}, bind: () => (key: string) => key })
     const slots = ctx.get('slots') as SlotRegistry
     slots.register({
       name: 'root',
@@ -71,6 +74,144 @@ describe('product brand plugin', () => {
     expect(slots.entries('settings.launcher')).toHaveLength(1)
     await fiber.dispose()
     expect(slots.entries('settings.launcher')).toHaveLength(0)
+  })
+
+  it('registers the COS system panel and removes it on teardown', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SlotRegistry).await()
+    ctx.provide('locale', { register: () => () => {}, bind: () => (key: string) => key })
+    const slots = ctx.get('slots') as SlotRegistry
+    slots.register({
+      name: 'root',
+      children: {
+        'sidebar.panellist': { kind: 'list', scope: 'root' },
+        main: { kind: 'keyed', scope: 'root' },
+      },
+    } as never, () => null)
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    expect(slots.entries('sidebar.panellist').map(entry => entry.options.id)).toEqual(['cos-system'])
+    expect(slots.entries('main').map(entry => entry.options.key)).toEqual(['cos-system'])
+    await fiber.dispose()
+    expect(slots.entries('sidebar.panellist')).toHaveLength(0)
+    expect(slots.entries('main')).toHaveLength(0)
+  })
+})
+
+describe('COS page placeholder', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+  it('measures the host again when the first load finishes', async () => {
+    let release: () => void = () => {}
+    const bridge = {
+      show: vi.fn(() => new Promise<void>((resolve) => { release = resolve })),
+      setBounds: vi.fn(async () => {}),
+      hide: vi.fn(async () => {}),
+    }
+    const rects = [{ x: 280, width: 400 }, { x: 0, width: 1000 }]
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => {
+      const next = rects.shift() ?? { x: 0, width: 1000 }
+      return {
+        x: next.x, y: 0, width: next.width, height: 700,
+        top: 0, left: next.x, right: next.x + next.width, bottom: 700,
+        toJSON() { return {} },
+      }
+    })
+    vi.stubGlobal('dshCosPage', bridge)
+    vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} })
+    const view = render(<CosPage t={key => key} />)
+    await act(async () => { await Promise.resolve() })
+    expect(bridge.show).toHaveBeenCalledWith(expect.objectContaining({ x: 280, width: 400 }))
+    expect(bridge.setBounds).not.toHaveBeenCalled()
+    await act(async () => { release(); await Promise.resolve() })
+    expect(bridge.setBounds).toHaveBeenCalledWith(expect.objectContaining({ x: 0, width: 1000 }))
+    view.unmount()
+    vi.restoreAllMocks()
+  })
+
+  it('shows the embedded page and hides it when the panel leaves', async () => {
+    const bridge = { show: vi.fn(async () => {}), setBounds: vi.fn(async () => {}), hide: vi.fn(async () => {}) }
+    vi.stubGlobal('dshCosPage', bridge)
+    vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} })
+    const view = render(<CosPage t={key => key} />)
+    await act(async () => { await Promise.resolve() })
+    expect(bridge.show).toHaveBeenCalledOnce()
+    view.unmount()
+    expect(bridge.hide).toHaveBeenCalled()
+  })
+
+  it('says the page belongs to the desktop app when the shell bridge is absent', async () => {
+    vi.stubGlobal('dshCosPage', undefined)
+    const view = render(<CosPage t={key => key === 'cos.unavailable' ? '请在桌面应用中打开智变系统' : key} />)
+    await act(async () => { await Promise.resolve() })
+    expect(view.getByRole('status').textContent).toBe('请在桌面应用中打开智变系统')
+  })
+
+  it('offers a retry when the shell cannot open the page', async () => {
+    const bridge = {
+      show: vi.fn(async () => { throw new Error('offline') }),
+      setBounds: vi.fn(async () => {}),
+      hide: vi.fn(async () => {}),
+    }
+    vi.stubGlobal('dshCosPage', bridge)
+    vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} })
+    const view = render(<CosPage t={key => key} />)
+    await act(async () => { await Promise.resolve() })
+    expect(view.getByRole('button', { name: 'cos.retry' })).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'cos.retry' }))
+    await act(async () => { await Promise.resolve() })
+    expect(bridge.show).toHaveBeenCalledTimes(2)
+  })
+
+  it('hides the embedded page while a modal dialog is open and shows it again when the dialog closes', async () => {
+    const bridge = { show: vi.fn(async () => {}), setBounds: vi.fn(async () => {}), hide: vi.fn(async () => {}) }
+    vi.stubGlobal('dshCosPage', bridge)
+    vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} })
+    const view = render(<CosPage t={key => key} />)
+    await act(async () => { await Promise.resolve() })
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menu')
+    document.body.append(menu)
+    await act(async () => { await Promise.resolve() })
+    expect(bridge.hide).not.toHaveBeenCalled()
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    dialog.setAttribute('aria-modal', 'true')
+    document.body.append(dialog)
+    await act(async () => { await Promise.resolve() })
+    expect(bridge.hide).toHaveBeenCalledOnce()
+    dialog.remove()
+    await act(async () => { await Promise.resolve() })
+    expect(bridge.show).toHaveBeenCalledTimes(2)
+    menu.remove()
+    view.unmount()
+  })
+
+  it('keeps the embedded page visible and follows the host while the sidebar track is moving', async () => {
+    let onResize: ResizeObserverCallback | undefined
+    const bridge = { show: vi.fn(async () => {}), setBounds: vi.fn(async () => {}), hide: vi.fn(async () => {}) }
+    vi.stubGlobal('dshCosPage', bridge)
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) { onResize = callback }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    })
+    const view = render(<CosPage t={key => key} />)
+    await act(async () => { await Promise.resolve() })
+    const frame = document.createElement('div')
+    document.body.append(frame)
+    frame.setAttribute('data-animating', '')
+    const host = view.container.firstElementChild
+    if (!(host instanceof HTMLElement)) throw new Error('COS host missing')
+    await act(async () => {
+      onResize?.([{ target: host } as ResizeObserverEntry], {} as ResizeObserver)
+      await Promise.resolve()
+    })
+    expect(bridge.hide).not.toHaveBeenCalled()
+    expect(bridge.setBounds).toHaveBeenCalledTimes(2)
+    frame.remove()
+    view.unmount()
   })
 })
 
