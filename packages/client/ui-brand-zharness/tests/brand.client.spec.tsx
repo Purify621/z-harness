@@ -204,8 +204,15 @@ describe('COS page placeholder', () => {
     frame.setAttribute('data-animating', '')
     const host = view.container.firstElementChild
     if (!(host instanceof HTMLElement)) throw new Error('COS host missing')
+    const entry: ResizeObserverEntry = {
+      target: host,
+      contentRect: host.getBoundingClientRect(),
+      borderBoxSize: [],
+      contentBoxSize: [],
+      devicePixelContentBoxSize: [],
+    }
     await act(async () => {
-      onResize?.([{ target: host } as ResizeObserverEntry], {} as ResizeObserver)
+      onResize?.([entry], new ResizeObserver(() => {}))
       await Promise.resolve()
     })
     expect(bridge.hide).not.toHaveBeenCalled()

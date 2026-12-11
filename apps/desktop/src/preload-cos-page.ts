@@ -12,3 +12,5 @@ if (token !== undefined && token !== '') {
     console.error('COS page token was not stored', error)
   }
 }
+
+export {}
