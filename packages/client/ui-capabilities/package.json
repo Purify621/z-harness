@@ -1,0 +1,68 @@
+{
+  "name": "@deepseek-ai/dsh-client-ui-capabilities",
+  "version": "0.3.0-alpha.1",
+  "description": "Built-in Skills and MCP manager for Settings (智界 product)",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Purify621/z-harness.git",
+    "directory": "packages/client/ui-capabilities"
+  },
+  "dsh": {
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ],
+      "platform": "web"
+    }
+  },
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "lib",
+    "src",
+    "skills",
+    "market",
+    "locale",
+    "cordis.patch.yml",
+    "LICENSE"
+  ],
+  "scripts": {
+    "bundle": "node scripts/build-node.mjs && node scripts/build-client.mjs && node scripts/verify-bundle.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "workspace:~"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-skill-filesystem": "workspace:*",
+    "dompurify": "^3.4.13",
+    "fflate": "^0.8.2",
+    "marked": "^18.0.10",
+    "smol-toml": "^1.3.1",
+    "yaml": "^2.6.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@types/node": "^22.0.0",
+    "@types/react": "~18.3.1",
+    "esbuild": "^0.24.0",
+    "react": "^19.3.1",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.1"
+  }
+}

@@ -5,12 +5,17 @@
   disabled: true
 - id: ui-account-notifications
   disabled: true
-- id: ui-plugin-manager
-  disabled: true
 - id: ui-schedule
   disabled: true
 - id: entry-customization
   disabled: true
+# Hide the Plugins panel so users cannot install or manage third-party plugins.
+# Built-in Skills / MCP still appears under Settings via ui-capabilities.
+- id: ui-plugin-manager
+  disabled: true
+- insert:
+    - id: ui-capabilities
+      name: '@deepseek-ai/dsh-client-ui-capabilities'
 - id: llm-deepseek
   disabled: true
 - id: llm-deepseek-account

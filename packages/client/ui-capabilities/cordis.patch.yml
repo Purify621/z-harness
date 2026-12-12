@@ -1,0 +1,6 @@
+# Standalone composition for this package when loaded as a bundle.
+# Product builds insert the same row from ui-brand-zharness's product patch
+# and disable ui-plugin-manager so Skills / MCP only appears under Settings.
+- insert:
+    - id: ui-capabilities
+      name: '@deepseek-ai/dsh-client-ui-capabilities'
