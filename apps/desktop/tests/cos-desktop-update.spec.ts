@@ -1,0 +1,65 @@
+import { createHash } from 'node:crypto'
+import { readFileSync, rmSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { downloadZhijieInstaller, findZhijieUpdate, selectZhijieRelease } from '../src/cos-desktop-update.ts'
+
+const origin = 'http://10.10.0.225:30000'
+const exe = Buffer.from('installer-bytes')
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+}
+
+describe('Zhijie desktop update', () => {
+  it('keeps the newest Zhijie semver and ignores other clients', () => {
+    const release = selectZhijieRelease('0.2.3-alpha.4', [
+      { clientType: 'APP', versionCode: '9.0.0', appFile: [{ fileId: 'app' }] },
+      { clientType: 'ZHIJIE', versionCode: '0.2.3-alpha.3', appFile: [{ fileId: 'old' }] },
+      { clientType: 'ZHIJIE', versionCode: '0.2.4', description: '修复会话', sha256: 'abc', appFile: '[{"fileId":"new.exe","name":"zharness.exe"}]' },
+    ])
+    expect(release).toEqual({
+      version: '0.2.4',
+      description: '修复会话',
+      sha256: 'abc',
+      fileId: 'new.exe',
+      fileName: 'zharness.exe',
+    })
+    expect(selectZhijieRelease('0.2.4', [
+      { clientType: 'ZHIJIE', versionCode: '0.2.4', appFile: [{ fileId: 'same' }] },
+    ])).toBeUndefined()
+  })
+
+  it('reads the version list from the login origin', async () => {
+    const fetchImpl: typeof fetch = async (input, init) => {
+      expect(String(input)).toBe(`${origin}/api/app/AppVersion/getList`)
+      expect(new Headers(init?.headers).get('Authorization')).toBe('token-1')
+      const body = JSON.parse(String(init?.body)) as { clientType: string }
+      expect(body.clientType).toBe('ZHIJIE')
+      return jsonResponse({
+        code: 200,
+        data: { list: [{ clientType: 'ZHIJIE', versionCode: '0.2.5', appFile: [{ fileId: 'pack' }] }] },
+      })
+    }
+    await expect(findZhijieUpdate(origin, 'token-1', '0.2.3-alpha.4', fetchImpl)).resolves.toMatchObject({ version: '0.2.5', fileId: 'pack' })
+  })
+
+  it('downloads the installer through the COS file ticket and checks SHA-256', async () => {
+    const sha256 = createHash('sha256').update(exe).digest('hex')
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = String(input)
+      if (url.includes('/api/file/Download/appinstaller/')) {
+        return jsonResponse({ code: 200, data: { url: '/api/file/Download?encryption=ticket' } })
+      }
+      expect(url).toBe(`${origin}/api/file/Download?encryption=ticket`)
+      return new Response(exe)
+    }
+    const path = await downloadZhijieInstaller(origin, 'token-1', {
+      version: '0.2.5', description: '', sha256, fileId: 'pack id', fileName: 'zharness.exe',
+    }, fetchImpl)
+    try {
+      expect(readFileSync(path).equals(exe)).toBe(true)
+    } finally {
+      rmSync(path, { force: true })
+    }
+  })
+})

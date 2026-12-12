@@ -7,6 +7,7 @@ import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update
 import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
+import { spawn } from 'node:child_process'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -75,6 +76,7 @@ import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 import { activeProductBrand, brandLocale, installProductBrand } from './brand.ts'
 import { clearStoredSession, cosWebOrigin, productDshHome, productUserView, readProductServices, readStoredSession, SESSION_USER_ENV } from './cos-api.ts'
+import { downloadZhijieInstaller, findZhijieUpdate } from './cos-desktop-update.ts'
 import { DesktopCosPage } from './cos-page-view.ts'
 import { CosLoginCancelled } from './cos-login-api.ts'
 import { closeProductLoginWindow, hasProductLoginWindow } from './cos-login-window.ts'
@@ -1151,7 +1153,58 @@ async function main(): Promise<void> {
   let promptOperation: Promise<void> | undefined
   let policyAuthenticationQueued = false
   /** Present check results only while their captured channel revision remains current. */
+  const promptCosRelease = async (): Promise<void> => {
+    const services = await readProductServices()
+    const session = await readStoredSession(productDshHome())
+    if (session === undefined) {
+      await ordinaryMessageBox({ type: 'info', title: locale.messages.updateCheckTitle,
+        message: '请先登录后再检查更新。', buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
+      return
+    }
+    const controller = new AbortController()
+    ordinaryDialogs.add(controller)
+    const parent = currentDialogWindow()
+    const progress = parent === undefined ? Promise.resolve() : updateDialog.show(parent, { type: 'info', title: locale.messages.updateCheckTitle,
+      message: locale.messages.updateChecking, buttons: [locale.messages.later], cancelId: 0, signal: controller.signal })
+    try {
+      const release = await findZhijieUpdate(services.cosOrigin, session.token, app.getVersion())
+      controller.abort()
+      await progress
+      if (release === undefined) {
+        await ordinaryMessageBox({ type: 'info', title: locale.messages.updateCheckTitle,
+          message: locale.messages.updateCurrent,
+          detail: formatDesktopMessage(locale.messages.updateCurrentDetail, { version: app.getVersion() }),
+          buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
+        return
+      }
+      const choice = await ordinaryMessageBox({ type: 'info', title: locale.messages.updateCheckTitle,
+        message: `发现新版本 ${release.version}`,
+        detail: release.description,
+        buttons: ['下载并安装', locale.messages.later], cancelId: 1 })
+      if (choice.response !== 0) return
+      const installer = await downloadZhijieInstaller(services.cosOrigin, session.token, release)
+      const child = spawn(installer, [], { detached: true, stdio: 'ignore' })
+      child.unref()
+      await ordinaryMessageBox({ type: 'info', title: locale.messages.updateCheckTitle,
+        message: '安装程序已打开。',
+        detail: '请按安装向导完成覆盖安装。安装程序要求关闭智界时，退出当前窗口即可。',
+        buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
+    } catch (error) {
+      controller.abort()
+      await progress
+      const message = error instanceof Error ? error.message : '检查更新失败'
+      await ordinaryMessageBox({ type: 'error', title: locale.messages.updateCheckTitle,
+        message, buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
+    } finally {
+      ordinaryDialogs.delete(controller)
+    }
+  }
+
   const openUpdatePrompt = (manual = false): Promise<void> => {
+    if (activeProductBrand() !== undefined) {
+      promptOperation ??= promptCosRelease().finally(() => { promptOperation = undefined })
+      return promptOperation
+    }
     if (channelState?.error !== undefined) {
       return showConfigurationError()
     }
