@@ -163,6 +163,19 @@ export class DesktopUpdateDialog {
     })
   }
 
+  /**
+   * Replace the open prompt's message.
+   * Choices stay the same. A missing prompt is ignored.
+   * @param message - Localized status shown as the dialog title line.
+   */
+  replaceMessage(message: string): void {
+    const active = this.active
+    const surface = this.view
+    if (active === undefined || surface === undefined || surface.webContents.isDestroyed()) return
+    Object.assign(active.view, { message })
+    surface.webContents.send(UPDATE_DIALOG_IPC.changed, active.view)
+  }
+
   /** Cancel the displayed prompt without authorizing any operation. */
   cancel(): void { this.active?.finish(this.active.view.cancelId) }
 

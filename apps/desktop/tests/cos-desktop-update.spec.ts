@@ -51,13 +51,15 @@ describe('Zhijie desktop update', () => {
         return jsonResponse({ code: 200, data: { url: '/api/file/Download?encryption=ticket' } })
       }
       expect(url).toBe(`${origin}/api/file/Download?encryption=ticket`)
-      return new Response(exe)
+      return new Response(exe, { headers: { 'content-length': String(exe.length) } })
     }
+    const seen: Array<[number, number | undefined]> = []
     const path = await downloadZhijieInstaller(origin, 'token-1', {
       version: '0.2.5', description: '', sha256, fileId: 'pack id', fileName: 'zharness.exe',
-    }, fetchImpl)
+    }, fetchImpl, (received, total) => { seen.push([received, total]) })
     try {
       expect(readFileSync(path).equals(exe)).toBe(true)
+      expect(seen.at(-1)).toEqual([exe.length, exe.length])
     } finally {
       rmSync(path, { force: true })
     }

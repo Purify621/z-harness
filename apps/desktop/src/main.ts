@@ -109,6 +109,11 @@ app.setAppLogsPath()
 function currentDesktopLocale(): ReturnType<typeof resolveDesktopLocale> {
   return brandLocale(resolveDesktopLocale(windowsLanguage ?? app.getLocale()), activeProductBrand())
 }
+/** Decimal megabytes, or whole kilobytes below one megabyte. */
+function formatDownloadSize(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
 /** Quit without the task confirmation; the caller has already decided the application must stop. */
 function quitWithoutConfirmation(): void {
   skipQuitConfirmation = true
@@ -1194,13 +1199,63 @@ async function main(): Promise<void> {
         detail: release.description,
         buttons: ['下载并安装', locale.messages.later], cancelId: 1 })
       if (choice.response !== 0) return
-      const installer = await downloadZhijieInstaller(services.cosOrigin, session.token, release)
-      const child = spawn(installer, [], { detached: true, stdio: 'ignore' })
+      const downloadParent = currentDialogWindow()
+      const downloadAbort = new AbortController()
+      ordinaryDialogs.add(downloadAbort)
+      const downloadState: { current: 'running' | 'done' | 'cancelled' } = { current: 'running' }
+      let shownPercent = -1
+      const downloadMessage = (received: number, total: number | undefined): string => {
+        if (total === undefined) return formatDesktopMessage(locale.messages.updateDownloadingBytes, { size: formatDownloadSize(received) })
+        const percent = String(Math.min(100, Math.floor(received * 100 / total)))
+        return formatDesktopMessage(locale.messages.updateDownloading, { percent })
+      }
+      const downloadDialog = downloadParent === undefined || downloadParent.isDestroyed() ? undefined : updateDialog.show(downloadParent, {
+        type: 'info', title: locale.messages.updateCheckTitle,
+        message: downloadMessage(0, 1),
+        buttons: [locale.messages.later], cancelId: 0, signal: downloadAbort.signal,
+      })
+      void downloadDialog?.then((result) => {
+        if (downloadState.current === 'running' && result.response === 0) {
+          downloadState.current = 'cancelled'
+          downloadAbort.abort()
+        }
+      })
+      let installer: string
+      try {
+        installer = await downloadZhijieInstaller(services.cosOrigin, session.token, release, fetch, (received, total) => {
+          if (downloadState.current !== 'running') return
+          const percent = total === undefined ? undefined : Math.min(100, Math.floor(received * 100 / total))
+          const mark = percent ?? Math.floor(received / (256 * 1024))
+          if (mark === shownPercent) return
+          shownPercent = mark
+          if (downloadParent !== undefined && !downloadParent.isDestroyed()) {
+            downloadParent.setProgressBar(percent === undefined ? 2 : percent / 100)
+          }
+          updateDialog.replaceMessage(downloadMessage(received, total))
+        }, downloadAbort.signal)
+      } catch (error) {
+        if (downloadState.current === 'cancelled' || downloadAbort.signal.aborted) return
+        throw error
+      } finally {
+        if (downloadParent !== undefined && !downloadParent.isDestroyed()) downloadParent.setProgressBar(-1)
+        ordinaryDialogs.delete(downloadAbort)
+      }
+      if (downloadState.current === 'cancelled') return
+      downloadState.current = 'done'
+      updateDialog.cancel()
+      await downloadDialog
+      // Stop owned processes before the installer starts its exit wait. quitWithoutConfirmation
+      // otherwise spends that wait inside before-quit cleanup, and the installer gives up.
+      await platformView.closeAndWait()
+      cosPage.dispose()
+      await disposeFileDrag().catch((error: unknown) => { console.error(error) })
+      await Promise.all([backend.stop(), stopOperationReports()])
+      shellInstallerOwnsQuit = true
+      // /S --updated --force-run matches quitAndInstall(true, true): silent in-place install,
+      // wait until this process exits, then relaunch. A wizard would keep this process alive.
+      const child = spawn(installer, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' })
       child.unref()
-      await ordinaryMessageBox({ type: 'info', title: locale.messages.updateCheckTitle,
-        message: '安装程序已打开。',
-        detail: '请按安装向导完成覆盖安装。安装程序要求关闭智界时，退出当前窗口即可。',
-        buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
+      quitWithoutConfirmation()
     } catch (error) {
       controller.abort()
       await progress
@@ -1766,6 +1821,9 @@ async function main(): Promise<void> {
       mandatoryUI?.dispose()
       // Installation preparation already awaited Platform storage cleanup.
       void platformView.dispose().catch((error: unknown) => { console.error(error) })
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.destroy()
+      }
       return
     }
     if (quitting) return

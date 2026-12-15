@@ -51,8 +51,19 @@ static INT_PTR CALLBACK Dialog(HWND window, UINT message, WPARAM, LPARAM) {
 
 // The shell host is a member of a private job from its first instruction. Parent exit
 // terminates even a stuck window, without a child-to-installer IPC or acknowledgment.
+static std::wstring QuoteRestartToken(LPCWSTR value) {
+    std::wstring token;
+    if (value) {
+        for (const wchar_t* cursor = value; *cursor; ++cursor) {
+            if (*cursor != L'"') token.push_back(*cursor);
+        }
+    }
+    if (token.empty()) token = L"DeepSeek Harness";
+    return L"\"" + token + L"\"";
+}
+
 extern "C" __declspec(dllexport) HANDLE __cdecl InstallerStartRestartStatus(LPCWSTR installer, LPCWSTR theme,
-        int language, LPCWSTR text) noexcept {
+        int language, LPCWSTR text, LPCWSTR product) noexcept {
     try {
         HMODULE module{};
         if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
@@ -66,7 +77,8 @@ extern "C" __declspec(dllexport) HANDLE __cdecl InstallerStartRestartStatus(LPCW
         launch->directory = system;
         launch->program = std::wstring(system) + L"\\rundll32.exe";
         launch->command = L"\"" + launch->program + L"\" \"" + dll + L"\",ShowRestartStatus \"" +
-            installer + L"\" " + std::to_wstring(language) + L" " + theme + L" " + text;
+            installer + L"\" " + std::to_wstring(language) + L" " + theme + L" " +
+            QuoteRestartToken(product) + L" " + text;
         HANDLE owner = CreateJobObjectW(nullptr, nullptr);
         if (!owner) return nullptr;
         if (!DuplicateHandle(GetCurrentProcess(), owner, GetCurrentProcess(), &launch->job, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
@@ -103,9 +115,18 @@ extern "C" void CALLBACK ShowRestartStatusW(HWND, HINSTANCE instance, LPWSTR raw
     wchar_t* theme{};
     const long language = wcstol(end + 2, &theme, 10);
     if (*theme != L' ') return;
-    wchar_t* text = wcschr(++theme, L' ');
-    if (!text) return;
-    *text++ = 0;
+    wchar_t* cursor = wcschr(++theme, L' ');
+    if (!cursor) return;
+    *cursor++ = 0;
+    const wchar_t* product = L"DeepSeek Harness";
+    wchar_t* text = cursor;
+    if (*cursor == L'"') {
+        wchar_t* productEnd = wcschr(cursor + 1, L'"');
+        if (!productEnd || productEnd[1] != L' ') return;
+        *productEnd = 0;
+        if (cursor[1]) product = cursor + 1;
+        text = productEnd + 2;
+    }
     const bool dark = wcscmp(theme, L"dark") == 0;
     wchar_t locale[LOCALE_NAME_MAX_LENGTH]{};
     LCIDToLocaleName(MAKELCID(language, SORT_DEFAULT), locale, ARRAYSIZE(locale), 0);
@@ -122,7 +143,7 @@ extern "C" void CALLBACK ShowRestartStatusW(HWND, HINSTANCE instance, LPWSTR raw
     layout.dialog.cy = 50;
     HWND window = CreateDialogIndirectParamW(instance, &layout.dialog, nullptr, restart_status::Dialog, 0);
     if (!window) return;
-    SetWindowTextW(window, L"DeepSeek Harness");
+    SetWindowTextW(window, product);
     const DWORD style = WS_CHILD | WS_VISIBLE;
     HWND image = CreateWindowW(L"STATIC", L"", style | SS_ICON, 0,0,0,0, window,
         reinterpret_cast<HMENU>(restart_banner::iconId), instance, nullptr);
@@ -135,7 +156,7 @@ extern "C" void CALLBACK ShowRestartStatusW(HWND, HINSTANCE instance, LPWSTR raw
     SendMessageW(window, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(large));
     SendMessageW(window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
     InstallerStyleRestartBanner(window, text, locale, L"Microsoft YaHei UI", 14,
-        dark ? RGB(21,21,23) : RGB(255,255,255), dark ? RGB(255,255,255) : RGB(15,17,21));
+        dark ? RGB(21,21,23) : RGB(255,255,255), dark ? RGB(255,255,255) : RGB(15,17,21), product);
     if (GetPropW(window, restart_banner::stateKey)) {
         ShowWindow(window, SW_SHOWNOACTIVATE);
         MSG message{};

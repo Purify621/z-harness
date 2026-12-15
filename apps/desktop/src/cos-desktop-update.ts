@@ -81,6 +81,8 @@ export async function findZhijieUpdate(
  * @param token - stored login token.
  * @param release - release chosen by {@link findZhijieUpdate}.
  * @param fetchImpl - HTTP implementation.
+ * @param progress - Receives bytes written and the response length when the server sends one.
+ * @param signal - Aborts the ticket request and the file download.
  * @returns the local `.exe` path. The caller launches it.
  */
 export async function downloadZhijieInstaller(
@@ -88,36 +90,49 @@ export async function downloadZhijieInstaller(
   token: string,
   release: ZhijieRelease,
   fetchImpl: typeof fetch = fetch,
+  progress?: (received: number, total: number | undefined) => void,
+  signal?: AbortSignal,
 ): Promise<string> {
+  const init = { headers: { Authorization: token }, ...(signal === undefined ? {} : { signal }) }
   const link = await fetchImpl(
     `${origin}/api/file/Download/${ZHIJIE_INSTALLER_TYPE}/${encodeURIComponent(release.fileId)}`,
-    { headers: { Authorization: token } },
+    init,
   )
   const linked = await readAction(link)
   const urlValue = record(linked.data)?.url
   if (typeof urlValue !== 'string' || urlValue === '') throw new Error('没有读到安装包下载地址')
   const downloadUrl = new URL(urlValue, origin).href
-  const file = await fetchImpl(downloadUrl, { headers: { Authorization: token } })
+  const file = await fetchImpl(downloadUrl, init)
   if (!file.ok || file.body === null) throw new Error('安装包下载失败')
+  const length = Number(file.headers.get('content-length'))
+  const total = Number.isFinite(length) && length > 0 ? length : undefined
   const directory = join(tmpdir(), 'zharness-update')
   await mkdir(directory, { recursive: true })
   const path = join(directory, installerFileName(release))
   await rm(path, { force: true })
   const hash = createHash('sha256')
   const source = Readable.fromWeb(file.body as import('node:stream/web').ReadableStream<Uint8Array>)
-  await pipeline(source, async function * (chunks) {
-    for await (const chunk of chunks) {
-      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-      hash.update(bytes)
-      yield bytes
+  let received = 0
+  let complete = false
+  try {
+    await pipeline(source, async function * (chunks) {
+      for await (const chunk of chunks) {
+        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+        hash.update(bytes)
+        received += bytes.length
+        progress?.(received, total)
+        yield bytes
+      }
+    }, createWriteStream(path))
+    const actual = hash.digest('hex')
+    if (release.sha256 !== '' && actual.toLowerCase() !== release.sha256.toLowerCase()) {
+      throw new Error('安装包校验不一致')
     }
-  }, createWriteStream(path))
-  const actual = hash.digest('hex')
-  if (release.sha256 !== '' && actual.toLowerCase() !== release.sha256.toLowerCase()) {
-    await rm(path, { force: true })
-    throw new Error('安装包校验不一致')
+    complete = true
+    return path
+  } finally {
+    if (!complete) await rm(path, { force: true })
   }
-  return path
 }
 
 function installerFileName(release: ZhijieRelease): string {

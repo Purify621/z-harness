@@ -25,7 +25,16 @@ function render(state) {
     document.body.classList.remove('visible')
     return
   }
-  if (view !== undefined && state.revision <= view.revision) return
+  if (view !== undefined && state.revision < view.revision) return
+  if (view !== undefined && state.revision === view.revision) {
+    if (state.message !== view.message || state.detail !== view.detail) {
+      view = state
+      document.getElementById('title').textContent = state.message
+      document.getElementById('detail').textContent = state.detail
+      document.getElementById('detail').hidden = state.detail === ''
+    }
+    return
+  }
   responding = false
   view = state
   document.documentElement.lang = state.locale

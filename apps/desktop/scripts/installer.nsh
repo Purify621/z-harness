@@ -185,12 +185,13 @@ ManifestDPIAware true
   System::Call '$PLUGINSDIR\window-frame.dll::InstallerFindProcess(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}") i.R0 ?c'
   ${If} $R0 == 0
     ${If} ${isUpdated}
+      ; The app stops its host before quitting. Win10 can still take longer to release the image.
       StrCpy $R1 0
       ${DoWhile} $R0 == 0
         Sleep 250
         System::Call '$PLUGINSDIR\window-frame.dll::InstallerFindProcess(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}") i.R0 ?c'
         IntOp $R1 $R1 + 1
-        ${If} $R1 >= 40
+        ${If} $R1 >= 240
           ${ExitDo}
         ${EndIf}
       ${Loop}
