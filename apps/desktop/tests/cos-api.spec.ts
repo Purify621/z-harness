@@ -3,9 +3,10 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { clearStoredSession, cosPageNavigationAllowed, cosPageTokenArgument, cosWebOrigin, ensureQwenApiKey, loginCos, productUserView, readProductServices, readRememberedAccount, readStoredSession, restoreCosSession, sessionDirectoryId, writeRememberedAccount, writeStoredSession, type CosSession } from '../src/cos-api.ts'
+import { clearStoredSession, cosPageNavigationAllowed, cosPageTokenArgument, ensureQwenApiKey, loginCos, productUserView, readProductServices, readRememberedAccount, readStoredSession, restoreCosSession, sessionDirectoryId, writeRememberedAccount, writeStoredSession, type CosSession } from '../src/cos-api.ts'
 
-const origin = 'http://10.10.0.225:30000'
+const origin = 'http://10.10.0.231:30000'
+const webOrigin = 'http://10.10.0.231:3008'
 const profile = {
   userId: '772903953703683397',
   userAccount: 'ZZ009',
@@ -29,9 +30,8 @@ describe('COS login', () => {
   it('reads the checkout service file', async () => {
     const services = await readProductServices()
     expect(services.cosOrigin).toBe(origin)
+    expect(services.cosWebOrigin).toBe(webOrigin)
     expect(services.qwenApiKey.startsWith('sk-')).toBe(true)
-    expect(cosWebOrigin(origin)).toBe('http://10.10.0.225')
-    expect(cosWebOrigin('https://cos.example')).toBe('https://cos.example')
   })
 
   it('keeps the embedded page on the COS web origin and passes the token as one argument', () => {

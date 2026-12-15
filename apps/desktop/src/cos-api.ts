@@ -44,6 +44,8 @@ export interface ProductUserView {
 /** Addresses and the bundled model key. */
 export interface ProductServices {
   readonly cosOrigin: string
+  /** Embedded 智变 page. Its port is independent of `cosOrigin`. */
+  readonly cosWebOrigin: string
   readonly qwenApiKey: string
 }
 
@@ -64,7 +66,7 @@ export function installProductDataHome(): void {
 
 /**
  * Read the packaged or checkout service file.
- * @returns COS origin and the Qwen key.
+ * @returns API origin, embedded-page origin, and the Qwen key.
  */
 export async function readProductServices(): Promise<ProductServices> {
   const packaged = typeof process.resourcesPath === 'string'
@@ -75,27 +77,26 @@ export async function readProductServices(): Promise<ProductServices> {
   const value: unknown = JSON.parse(await readFile(path, 'utf8'))
   if (typeof value !== 'object' || value === null) throw new Error('brand/services.json must be an object')
   const record = value as Record<string, unknown>
-  const cosOrigin = record.cosOrigin
+  const cosOrigin = httpOrigin(record.cosOrigin, 'cosOrigin')
+  const cosWebOrigin = httpOrigin(record.cosWebOrigin, 'cosWebOrigin')
   const qwenApiKey = record.qwenApiKey
-  if (typeof cosOrigin !== 'string' || !/^https?:\/\/[^/]+$/.test(cosOrigin)) {
-    throw new Error('brand/services.json cosOrigin must be an HTTP origin')
-  }
   if (typeof qwenApiKey !== 'string' || qwenApiKey === '') {
     throw new Error('brand/services.json qwenApiKey must be a non-empty string')
   }
-  return { cosOrigin, qwenApiKey }
+  return { cosOrigin, cosWebOrigin, qwenApiKey }
 }
 
 /**
- * Web app origin for the embedded COS page.
- * The API listens on port 30000; the web app is the same host without that port.
- * @param apiOrigin - COS API origin from the service file.
- * @returns an HTTP origin with no path.
+ * Accept one configured HTTP origin with no path.
+ * @param value - field read from the service file.
+ * @param field - field name used in the failure.
+ * @returns the origin.
  */
-export function cosWebOrigin(apiOrigin: string): string {
-  const url = new URL(apiOrigin)
-  if (url.port === '30000') url.port = ''
-  return url.origin
+function httpOrigin(value: unknown, field: string): string {
+  if (typeof value !== 'string' || !/^https?:\/\/[^/]+$/u.test(value)) {
+    throw new Error(`brand/services.json ${field} must be an HTTP origin`)
+  }
+  return value
 }
 
 /** Prefix the embedded page preload reads. The token stays in this argument and never reaches the app renderer. */

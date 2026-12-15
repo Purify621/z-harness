@@ -75,7 +75,7 @@ import { DesktopQuitConfirmation } from './quit-confirmation.ts'
 import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 import { activeProductBrand, brandLocale, installProductBrand } from './brand.ts'
-import { clearStoredSession, cosWebOrigin, productDshHome, productUserView, readProductServices, readStoredSession, SESSION_USER_ENV } from './cos-api.ts'
+import { clearStoredSession, productDshHome, productUserView, readProductServices, readStoredSession, SESSION_USER_ENV } from './cos-api.ts'
 import { downloadZhijieInstaller, findZhijieUpdate } from './cos-desktop-update.ts'
 import { DesktopCosPage } from './cos-page-view.ts'
 import { CosLoginCancelled } from './cos-login-api.ts'
@@ -503,11 +503,23 @@ async function main(): Promise<void> {
   // Copy comes from the same locale as the update prompts so the dialog
   // chrome and its content never mix languages.
   const showAbout = async (): Promise<void> => {
-    const slogan = activeProductBrand()?.slogan
+    const brand = activeProductBrand()
+    const serviceLine = brand === undefined ? undefined : await aboutServiceLine()
     await ordinaryMessageBox({ type: 'info', title: locale.messages.aboutMenu, message: locale.messages.aboutProduct,
-      detail: [formatDesktopMessage(locale.messages.aboutVersion, { version: app.getVersion() }), slogan]
+      detail: [formatDesktopMessage(locale.messages.aboutVersion, { version: app.getVersion() }), brand?.slogan, serviceLine]
         .filter(line => line !== undefined && line !== '').join('\n'),
       buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
+  }
+  const aboutServiceLine = async (): Promise<string | undefined> => {
+    let services: Awaited<ReturnType<typeof readProductServices>> | undefined
+    try {
+      services = await readProductServices()
+    } catch (error) {
+      // The version line stays available when the service file cannot be read.
+      console.error(error)
+    }
+    if (services === undefined) return undefined
+    return formatDesktopMessage(locale.messages.aboutService, { origin: services.cosOrigin })
   }
   const commandManager = new DesktopCommandManager({
     resources: process.resourcesPath,
@@ -572,7 +584,7 @@ async function main(): Promise<void> {
     const stored = await readStoredSession(productDshHome())
     if (stored === undefined) return undefined
     const services = await readProductServices()
-    return { token: stored.token, webOrigin: cosWebOrigin(services.cosOrigin) }
+    return { token: stored.token, webOrigin: services.cosWebOrigin }
   })
   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'darwin',
