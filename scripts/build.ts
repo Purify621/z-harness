@@ -186,7 +186,15 @@ export function buildGates(
     for (const step of libraryBuildSteps(root, compiler, 'all')) {
       gates.push(libraryGate(step, step.id === 'host-src' ? ['native', ...step.needs] : step.needs, env))
     }
-    gates.push(pnpmGate('web', 'Web build', ['run', 'build:web'], ['client-bundle'], env))
+    // Private product package: esbuild owns lib/; keep it out of workspace tsdown faces.
+    gates.push(pnpmGate(
+      'capabilities-bundle',
+      'ui-capabilities bundle',
+      ['--filter', '@deepseek-ai/dsh-client-ui-capabilities', 'run', 'bundle'],
+      [],
+      env,
+    ))
+    gates.push(pnpmGate('web', 'Web build', ['run', 'build:web'], ['client-bundle', 'capabilities-bundle'], env))
   }
   if (scope === 'typecheck') {
     for (const step of contractSteps(root, compiler, 'all')) gates.push(libraryGate(step, step.needs, env))
