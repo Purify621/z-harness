@@ -47,7 +47,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-source 不实现任何裁决钩子，也没有引用 codec：pick 落下字面文本，发出的提示词中也是同一段字面文本，因此确定性在宿主侧（[slash 流水线笔记](../../../.agents/notes/archived/architecture/2026-07-25-web-input-machine-and-slash-pipeline.md)）。
+菜单选中的技能仍使用普通文本。结构化技能标签在提交时通过引用编解码器查询目标 Session 的 `skills/list`，同次提交共用一次查询。缺少技能或查询失败时保留草稿，用户可重试或移除标签。有效标签序列化为字面文本 `/name`，由宿主解析调用。
 
 ### 候选流程
 

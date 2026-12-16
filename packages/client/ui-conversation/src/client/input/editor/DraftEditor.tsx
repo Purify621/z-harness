@@ -9,6 +9,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InputState } from '../../contract/input.ts'
 import { ComposerContentEditable } from './ComposerContentEditable.tsx'
 import { DecoratorPortals } from './DecoratorPortals.tsx'
+import { SkillRemovalLabel } from './ReferenceChip.tsx'
 
 /** Text-area values and the scrollport reference retained by InputBar. */
 export interface DraftEditorProps {
@@ -19,6 +20,7 @@ export interface DraftEditorProps {
   readonly editorDisabled: boolean
   readonly phase: InputState['phase'] | 'inert'
   readonly placeholderText: string
+  readonly skillRemoveLabel: string
   /** Session eligible for plugin guidance while the empty editor accepts input. */
   readonly placeholderSessionId: SessionId | undefined
   readonly renderSlotChain: PropsRenderSlots<'conversation.input.placeholder'>['renderSlotChain']
@@ -36,7 +38,7 @@ export interface DraftEditorProps {
  * @returns the existing text-area DOM without an additional wrapper.
  */
 export function DraftEditor({
-  classNames: css, editor, scrollRef, editable, editorDisabled, phase, placeholderText, ariaLabel,
+  classNames: css, editor, scrollRef, editable, editorDisabled, phase, placeholderText, ariaLabel, skillRemoveLabel,
   workspaceTrigger, workspacePickerOpen, onWorkspaceKeyDown, hint, showPlaceholder, placeholderSessionId, renderSlotChain,
 }: DraftEditorProps): ReactNode {
   const placeholderId = useId()
@@ -65,7 +67,9 @@ export function DraftEditor({
               : renderSlotChain('conversation.input.placeholder', { sessionId: placeholderSessionId }, { fallback: placeholderText })}
           </div>
         )}
-        <DecoratorPortals editor={workspaceTrigger ? null : editor} />
+        <SkillRemovalLabel.Provider value={editable ? skillRemoveLabel : undefined}>
+          <DecoratorPortals editor={workspaceTrigger ? null : editor} />
+        </SkillRemovalLabel.Provider>
       </HoverCardGroup>
     </div>
   )

@@ -253,6 +253,7 @@ Factory: conversation.content [ConversationContent]
 ├─ conversation.composer
 │  ├─ conversation.approval.detail
 │  └─ conversation.plan-review.actions
+├─ conversation.composer.frame [hoc]
 ├─ conversation.composer.bar [InputBar]
 │  ├─ conversation.input.attachments
 │  ├─ conversation.input.placeholder

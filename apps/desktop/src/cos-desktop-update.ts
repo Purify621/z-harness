@@ -125,7 +125,8 @@ export async function downloadZhijieInstaller(
       }
     }, createWriteStream(path))
     const actual = hash.digest('hex')
-    if (release.sha256 !== '' && actual.toLowerCase() !== release.sha256.toLowerCase()) {
+    const expected = release.sha256.trim().toLowerCase()
+    if (expected !== '' && actual.toLowerCase() !== expected) {
       throw new Error('安装包校验不一致')
     }
     complete = true
@@ -151,7 +152,7 @@ function releaseFrom(value: unknown): ZhijieRelease | undefined {
   return {
     version,
     description: text(row.description),
-    sha256: text(row.sha256),
+    sha256: text(row.sha256).trim(),
     fileId: file.fileId,
     fileName: file.fileName,
   }

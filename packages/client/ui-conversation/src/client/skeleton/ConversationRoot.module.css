@@ -781,7 +781,7 @@
    the tree seat matches active (sticky footer) without a Root remount. */
 .root[data-phase='hero'] :where(:scope, *) .scrollBody,
 .embeddedBody[data-content-phase='hero'] :where(:scope, *) .scrollBody {
-  justify-content: center;
+  justify-content: safe center;
   overflow-y: auto;
 }
 

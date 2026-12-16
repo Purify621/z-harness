@@ -705,7 +705,7 @@ describe('pick and codec', () => {
       },
     })
     expect(source.codec?.clipboardText(mention)).toBe(mention)
-    await expect(source.codec?.serialize(mention, new AbortController().signal)).resolves.toBe(mention)
+    await expect(source.codec?.serialize(mention, new AbortController().signal, session)).resolves.toBe(mention)
   })
 
   it('confirms settled file and folder picks for the picking Session; a drill confirms nothing', async () => {

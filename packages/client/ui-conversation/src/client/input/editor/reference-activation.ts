@@ -24,6 +24,7 @@ export function registerReferenceActivation(
     if ($isRangeSelection(selection) && !selection.isCollapsed()) return false
     const node = $getNearestNodeFromDOMNode(event.target as Node)
     if ($isReferenceChipNode(node)) {
+      if (event.target instanceof Element && event.target.closest('button') !== null) return false
       if (node.isInvalid()) return false
       const appearance = node.getAppearance()
       return open(node.getSource(), { ref: node.getReference(), ...appearance === undefined ? {} : { appearance } })

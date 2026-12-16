@@ -207,14 +207,53 @@
   margin: 0;
 }
 
-/* Claim ghost hint as generated content after the last paragraph: the bar
-   sets --dsh-composer-hint (a quoted string) while the claim's args are
-   blank; without the variable the declaration is invalid and nothing shows. */
+/* Command hints and frame previews stay outside the editable document. */
 .input p:last-child::after {
   content: var(--dsh-composer-hint);
   color: var(--dsw-alias-label-caption);
 }
 
+.hero .grow {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* The draft sizes the row even while a preview covers its text and chips. */
+.hero .input,
+.hero .grow::after {
+  grid-area: 1 / 1;
+}
+
+.hero .input:not([data-composer-composing]),
+.hero .placeholder {
+  opacity: var(--dsh-composer-draft-opacity, 1);
+}
+
+.hero .grow::after {
+  content: var(--dsh-composer-preview);
+  position: sticky;
+  align-self: start;
+  top: 4px;
+  margin: 4px 8px 0 14px;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--preview-lines, 2);
+  overflow: hidden;
+  color: var(--dsw-alias-label-caption);
+  pointer-events: none;
+  user-select: none;
+}
+
+@container (max-width: 450px) {
+  .hero .input,
+  .hero .grow::after {
+    --preview-lines: var(--dsh-composer-narrow-lines, 2);
+  }
+}
+
+.hero .grow:has(.input[data-composer-composing])::after,
 .input[data-composer-composing] p:last-child::after {
   content: none;
 }
@@ -255,7 +294,7 @@
 /* Hero (centered empty-state) keeps the 2-line floor (figma min-h 52 = ~2 × 24
    line + 4pt); the docked composer collapses to the content height. */
 .hero .input {
-  min-height: 52px;
+  min-height: max(52px, calc(var(--preview-lines, 2) * 1lh + 4px));
 }
 
 /* The hero's 52px floor fits two lines, so its placeholder clamps at two

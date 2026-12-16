@@ -7,7 +7,13 @@
 
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+/** @returns The directory shipped with the plugin, shared by discovery and Settings. */
+export function packagedSkillsDir(): string {
+  return join(dirname(fileURLToPath(import.meta.url)), '..', 'skills')
+}
 
 /** Host skill name grammar (dsh-skill's SKILL_NAME). */
 export const SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/

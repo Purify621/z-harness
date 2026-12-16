@@ -192,7 +192,10 @@ export function ConversationContent(props: ConversationContentProps) {
       {hero && <HeroShell t={t} renderSlot={renderSlot} headline={props.headline} />}
       {hero && heroWorkspaceRow}
       {zone !== undefined && renderSlot('conversation.input.dock', zone)}
-      {inputBar}
+      {renderSlot('conversation.composer.frame', {
+        hero: hero && props.variant === 'main',
+        disabled: inert || blocked || session?.removed === true || inputState?.phase !== 'plain',
+      }, { children: inputBar })}
     </div>
   )
 

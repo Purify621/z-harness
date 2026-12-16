@@ -185,8 +185,22 @@ export class SessionInputShell implements SessionInput {
     captureInsertion: () => ({ ...this.caretSpan(), draftRev: this.rev }),
     insertText: (text, span) => {
       if (frozen(this.snapshot.phase) || this.disposed) return false
-      if (span.draftRev !== this.rev) return false
-      return this.draftEditor.insertAsyncText(span, text)
+      if (span !== 'end' && 'draftRev' in span) {
+        if (span.draftRev !== this.rev) return false
+        if (!('replaceWith' in span)) return this.draftEditor.insertAsyncText(span, text)
+      }
+      if (this.snapshot.phase !== 'plain' || !this.sessionAcceptsInsertion() || this.editor.isComposing()) return false
+      if (span === 'end') {
+        const end = this.projection.detectText.length
+        if (!this.draftEditor.insertAsyncText({ start: end, end }, text)) return false
+      } else if ('replaceWith' in span) {
+        this.cancelCommandRestore()
+        this.draftEditor.writeWithReferences(span.replaceWith, text, 'replace')
+      } else {
+        this.draftEditor.writeWithReferences(span.appendWith, text, 'append')
+      }
+      this.focus()
+      return true
     },
     setDraft: (text) => { this.setDraft(text) },
     persistDraft: () => { this.persistCurrentDraft() },

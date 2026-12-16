@@ -10,6 +10,7 @@ const PLAN_NEXT_ACTION_EN = 'describe your task to generate plan'
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
   'quote.remove': '移除引用',
+  'skill.remove': '移除技能',
   'shortcut.newline': '换行',
   'shortcut.complementary': '使用互补的 Queue／Steer 方式',
   'shortcut.slash': '打开命令菜单',
@@ -53,6 +54,7 @@ export const zh = {
   'image.closePreview': '关闭原图预览',
   'image.unsupportedType': '仅支持 PNG、JPG、WebP、GIF 格式的图片',
   'image.tooMany': '一条消息最多添加 {count} 张图片',
+  'image.tooManyKept': '一条消息最多添加 {count} 张图片，已添加 {kept} 张，其余 {skipped} 张未添加',
   'image.fileTooLarge': '单张图片不能超过 {size}',
   'image.totalTooLarge': '图片总大小超过 {size}，请移除部分图片',
   'image.tooManyPixels': '图片分辨率过大，请压缩后重试',
@@ -435,6 +437,7 @@ export type ConversationKey = keyof typeof zh
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
   'quote.remove': 'Remove quote',
+  'skill.remove': 'Remove skill',
   'shortcut.newline': 'New line',
   'shortcut.complementary': 'Use the complementary Queue / Steer action',
   'shortcut.slash': 'Open command menu',
@@ -478,6 +481,7 @@ export const en = {
   'image.closePreview': 'Close original image preview',
   'image.unsupportedType': 'Only PNG, JPG, WebP, and GIF images are supported',
   'image.tooMany': 'A message can include up to {count} images',
+  'image.tooManyKept': 'A message can include up to {count} images. Added {kept}; {skipped} left out',
   'image.fileTooLarge': 'Each image must be smaller than {size}',
   'image.totalTooLarge': 'Images exceed {size} in total; remove some and try again',
   'image.tooManyPixels': 'Image resolution is too high; compress it and try again',
@@ -859,6 +863,7 @@ export const en = {
 /** Japanese copy, checked against the English keys. */
 export const ja = {
   'quote.remove': '引用を削除',
+  'skill.remove': 'スキルを削除',
   'shortcut.newline': '改行',
   'shortcut.complementary': '補助のキュー / 実行中の指示変更を使用',
   'shortcut.slash': 'コマンドメニューを開く',
@@ -902,6 +907,7 @@ export const ja = {
   'image.closePreview': '元の画像のプレビューを閉じる',
   'image.unsupportedType': '対応している画像形式はPNG、JPG、WebP、GIFのみです',
   'image.tooMany': '1つのメッセージに最大{count}枚の画像を含められます',
+  'image.tooManyKept': '1つのメッセージに最大{count}枚の画像を含められます。{kept}枚を追加し、残りの{skipped}枚は追加していません',
   'image.fileTooLarge': '各画像は{size}未満である必要があります',
   'image.totalTooLarge': '画像の合計が{size}を超えています。一部を削除して再試行してください',
   'image.tooManyPixels': '画像の解像度が高すぎます。圧縮して再試行してください',
@@ -1281,6 +1287,7 @@ export const ja = {
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
   'quote.remove': 'Eliminar cotización',
+  'skill.remove': 'Quitar habilidad',
   'shortcut.newline': 'Nueva linea',
   'shortcut.complementary': 'Usar la acción alternativa de poner en cola o redirigir',
   'shortcut.slash': 'Abrir menú de comandos',
@@ -1324,6 +1331,7 @@ export const es = {
   'image.closePreview': 'Cerrar vista previa de la imagen original',
   'image.unsupportedType': 'Solo se admiten imágenes PNG, JPG, WebP y GIF',
   'image.tooMany': 'Un mensaje puede incluir hasta imágenes {count}.',
+  'image.tooManyKept': 'Un mensaje puede incluir hasta {count} imágenes. Se añadieron {kept}; {skipped} quedaron fuera',
   'image.fileTooLarge': 'Cada imagen debe ser más pequeña que {size}.',
   'image.totalTooLarge': 'Las imágenes superan {size} en total; elimina algunos y vuelve a intentarlo',
   'image.tooManyPixels': 'La resolución de la imagen es demasiado alta; comprímelo y vuelve a intentarlo.',
@@ -1705,6 +1713,7 @@ export const es = {
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'quote.remove': 'Supprimer le devis',
+  'skill.remove': 'Retirer la compétence',
   'shortcut.newline': 'Nouvelle ligne',
   'shortcut.complementary': 'Utiliser l’action alternative de mise en attente ou de guidage',
   'shortcut.slash': 'Ouvrir le menu des commandes',
@@ -1748,6 +1757,7 @@ export const fr = {
   'image.closePreview': "Fermer l'aperçu de l'image d'origine",
   'image.unsupportedType': 'Seules les images PNG, JPG, WebP et GIF sont prises en charge',
   'image.tooMany': "Un message peut inclure jusqu'à des images {count}",
+  'image.tooManyKept': "Un message peut inclure jusqu'à {count} images. {kept} ajoutées, {skipped} laissées de côté",
   'image.fileTooLarge': 'Chaque image doit être plus petite que {size}',
   'image.totalTooLarge': 'Les images dépassent {size} au total ; enlève-en un peu et réessaye',
   'image.tooManyPixels': "La résolution de l'image est trop élevée ; compressez-le et réessayez",
@@ -2129,6 +2139,7 @@ export const fr = {
 /** German dictionary, checked against the English keys. */
 export const de = {
   'quote.remove': 'Zitat entfernen',
+  'skill.remove': 'Skill entfernen',
   'shortcut.newline': 'Neue Zeile',
   'shortcut.complementary': 'Die alternative Aktion zum Vormerken oder Lenken verwenden',
   'shortcut.slash': 'Befehlsmenü öffnen',
@@ -2172,6 +2183,7 @@ export const de = {
   'image.closePreview': 'Originalbildvorschau schließen',
   'image.unsupportedType': 'Es werden nur PNG-, JPG-, WebP- und GIF-Bilder unterstützt',
   'image.tooMany': 'Eine Nachricht kann bis zu {count} Bilder enthalten',
+  'image.tooManyKept': 'Eine Nachricht kann bis zu {count} Bilder enthalten. {kept} hinzugefügt, {skipped} nicht hinzugefügt',
   'image.fileTooLarge': 'Jedes Bild muss kleiner als {size} sein',
   'image.totalTooLarge': 'Die Anzahl der Bilder übersteigt insgesamt {size}; Entfernen Sie einige davon und versuchen Sie es erneut',
   'image.tooManyPixels': 'Die Bildauflösung ist zu hoch; Komprimieren Sie es und versuchen Sie es erneut',
@@ -2553,6 +2565,7 @@ export const de = {
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'quote.remove': 'Удалить цитату',
+  'skill.remove': 'Удалить навык',
   'shortcut.newline': 'Новая линия',
   'shortcut.complementary': 'Использовать альтернативное действие: поставить в очередь или направить',
   'shortcut.slash': 'Открыть командное меню',
@@ -2596,6 +2609,7 @@ export const ru = {
   'image.closePreview': 'Закрыть предварительный просмотр исходного изображения',
   'image.unsupportedType': 'Поддерживаются только изображения PNG, JPG, WebP и GIF.',
   'image.tooMany': 'Сообщение может содержать до {count} изображений.',
+  'image.tooManyKept': 'Сообщение может содержать до {count} изображений. Добавлено {kept}, ещё {skipped} не добавлены',
   'image.fileTooLarge': 'Каждое изображение должно быть меньше {size}.',
   'image.totalTooLarge': 'Общее количество изображений превышает {size}; удалите некоторые и попробуйте еще раз',
   'image.tooManyPixels': 'Разрешение изображения слишком высокое; сожми его и попробуй еще раз',
@@ -2977,6 +2991,7 @@ export const ru = {
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
   'quote.remove': 'Remover cotação',
+  'skill.remove': 'Remover habilidade',
   'shortcut.newline': 'Nova linha',
   'shortcut.complementary': 'Usar a ação alternativa de enfileirar ou orientar',
   'shortcut.slash': 'Abrir menu de comando',
@@ -3020,6 +3035,7 @@ export const pt = {
   'image.closePreview': 'Fechar visualização da imagem original',
   'image.unsupportedType': 'Somente imagens PNG, JPG, WebP e GIF são suportadas',
   'image.tooMany': 'Uma mensagem pode incluir até {count} imagens',
+  'image.tooManyKept': 'Uma mensagem pode incluir até {count} imagens. {kept} adicionadas, {skipped} ficaram de fora',
   'image.fileTooLarge': 'Cada imagem deve ser menor que {size}',
   'image.totalTooLarge': 'As imagens excedem {size} no total; remova alguns e tente novamente',
   'image.tooManyPixels': 'A resolução da imagem é muito alta; comprima e tente novamente',

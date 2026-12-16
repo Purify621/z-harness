@@ -38,6 +38,8 @@ A source may implement `openReference(session, reference)` to open a draft refer
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
+The controller passes the destination Session to `ReferenceCodec.serialize` with the reference and submission signal. Sources can validate tags against that Session even after the draft moves to another workspace.
+
 Menus use the shared `MenuSurface` material, including the macOS backing for background blur; custom content follows the [menu rules](../../../docs/web-styling.md#component-rules).
 
 <details>

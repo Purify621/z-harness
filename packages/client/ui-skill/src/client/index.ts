@@ -11,8 +11,8 @@
  * body for every entry point, including `disable-model-invocation` skills the
  * model-side catalog never lists (issue #1470). The RPC rides the plugin's
  * root-context Remote captured at registration — the source never reads
- * services off a per-call argument. Draft chip visuals derive from
- * the lexicon scan; this source implements no reference codec.
+ * services off a per-call argument. Menu picks remain editable text.
+ * Structured references from task examples recheck the session catalog at send.
  *
  * Catalog fetches are cached per session (the small twin of the ui-commands
  * directory): the per-keystroke candidates re-poll filters a settled
@@ -164,10 +164,41 @@ export function apply(ctx: ClientContext): void {
   // locale service's own fallback ladder; candidate-time reads stay plain text.
   const t = ctx.locale.bind(NS)
 
+  // Reference serialization runs concurrently with one abort signal per submission.
+  // A preset or skill policy can change after the menu cache was populated.
+  const checks = new WeakMap<AbortSignal, Promise<readonly SkillEntry[]>>()
+  const currentSkills = async (sessionId: SessionId, signal: AbortSignal): Promise<readonly SkillEntry[]> => {
+    try {
+      const result = await skills.list({ sessionId }, signal)
+      if (!result.ok) throw result.error
+      return result.value.skills
+    } catch (cause) {
+      signal.throwIfAborted()
+      throw new Error(t('reference.checkFailed'), { cause })
+    }
+  }
+
   const source = {
     trigger: '/',
     name: 'skill',
     order: 2,
+    codec: {
+      clipboardText: ref => ref,
+      async serialize(ref, signal, { sessionId }) {
+        signal.throwIfAborted()
+        let pending = checks.get(signal)
+        if (pending === undefined) {
+          pending = currentSkills(sessionId, signal)
+          checks.set(signal, pending)
+        }
+        const available = await pending
+        signal.throwIfAborted()
+        if (!available.some(skill => `/${skill.name}` === ref)) {
+          throw new Error(t('reference.unavailable', { name: ref }))
+        }
+        return ref
+      },
+    },
     async candidates(session, { query, signal }) {
       if (sessions.subagentAddress(session.sessionId) !== undefined) return []
       const skills = await fetchCatalog(session.sessionId).promise

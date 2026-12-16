@@ -55,7 +55,7 @@ describe('Zhijie desktop update', () => {
     }
     const seen: Array<[number, number | undefined]> = []
     const path = await downloadZhijieInstaller(origin, 'token-1', {
-      version: '0.2.5', description: '', sha256, fileId: 'pack id', fileName: 'zharness.exe',
+      version: '0.2.5', description: '', sha256: `  ${sha256.toUpperCase()} \n`, fileId: 'pack id', fileName: 'zharness.exe',
     }, fetchImpl, (received, total) => { seen.push([received, total]) })
     try {
       expect(readFileSync(path).equals(exe)).toBe(true)

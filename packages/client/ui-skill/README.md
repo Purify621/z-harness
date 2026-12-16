@@ -47,7 +47,7 @@ Hovering over `/name` highlights the entire reference. Clicking a known skill op
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The source implements no adjudication hooks and no reference codec: the pick lands literal text and the prompt ships the same literal, so determinism lives host-side ([slash pipeline note](../../../.agents/notes/archived/architecture/2026-07-25-web-input-machine-and-slash-pipeline.md)).
+Menu picks remain plain text. Structured skill tags use the reference codec to check `skills/list` once per submission against the destination Session. Missing skills and lookup failures keep the draft for retry or tag removal. Valid tags serialize as literal `/name` tokens. The Host resolves the invocation.
 
 ### Candidate flow
 

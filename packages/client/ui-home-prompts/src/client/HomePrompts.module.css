@@ -1,0 +1,109 @@
+.frame {
+  display: contents;
+}
+
+.frame[data-guided] {
+  --dsh-composer-narrow-lines: 3;
+}
+
+.categories,
+.examples {
+  margin-inline: var(--dsh-composer-side-clearance);
+  gap: 8px;
+}
+
+/* Keep the centered editor in place when typing hides the suggestions. */
+.examples[aria-hidden='true'] {
+  visibility: hidden;
+}
+
+.categories {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+  container-type: inline-size;
+}
+
+.examples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(232px, 45%)), 1fr));
+  margin-top: 8px;
+}
+
+.category,
+.example {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 5px 13px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.example {
+  justify-content: space-between;
+  padding-block: 8px;
+  border-radius: var(--dsw-radius-md);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 500px) {
+  .category {
+    flex: 1 1 28%;
+    padding-inline: 6px;
+    overflow-wrap: anywhere;
+  }
+}
+
+.arrow {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+@media (hover: hover) {
+  .category[aria-pressed='false']:enabled:hover,
+  .example:enabled:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.category[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--dsw-alias-state-business-primary);
+  color: var(--dsw-alias-label-on-color);
+}
+
+.category:focus-visible,
+.example:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+
+.category:disabled {
+  opacity: 0.6;
+}
+
+.category:disabled,
+.example:disabled {
+  cursor: not-allowed;
+}
+
+.example:disabled {
+  color: var(--dsw-alias-label-caption);
+}
+
+@media (pointer: coarse) {
+  .category,
+  .example {
+    min-height: 44px;
+  }
+}

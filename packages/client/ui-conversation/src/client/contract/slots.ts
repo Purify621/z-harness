@@ -338,6 +338,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * the document body because the docked composer contains them.
      */
     'conversation.composer.bar': { kind: 'single'; scope: 'session-maybe'; owner: ComposerBarOwnerProps }
+    /** Surround the resident input bar without remounting it when the standalone home closes. */
+    'conversation.composer.frame': { kind: 'hoc'; scope: 'session-maybe'; owner: { hero: boolean; disabled: boolean } }
     /**
      * Select by Session id to show noninteractive inline guidance in the built-in empty editor.
      * Its text names the textbox. When every selector declines, the editor shows its built-in prompt.
@@ -385,6 +387,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
         'conversation.session': { kind: 'single'; scope: 'session' }
         'conversation.composer': { kind: 'chain'; scope: 'session' }
         'conversation.composer.bar': { kind: 'single'; scope: 'session-maybe' }
+        'conversation.composer.frame': { kind: 'hoc'; scope: 'session-maybe' }
         'conversation.input.dock': { kind: 'list'; scope: 'session' }
         'conversation.hero.frame': { kind: 'hoc'; scope: 'root' }
         'conversation.hero.brand.mark': { kind: 'single'; scope: 'root' }

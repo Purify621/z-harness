@@ -88,7 +88,7 @@ describe('plugin reference source', () => {
         clipboardText: '@[Acme](dsh-plugin:@acme/plugin)',
       },
     })
-    await expect(source.codec?.serialize('@[Acme](dsh-plugin:@acme/plugin)', signal))
+    await expect(source.codec?.serialize('@[Acme](dsh-plugin:@acme/plugin)', signal, session))
       .resolves.toBe('@[Acme](dsh-plugin:@acme/plugin)')
     expect(source.codec?.clipboardText('ref')).toBe('ref')
   })

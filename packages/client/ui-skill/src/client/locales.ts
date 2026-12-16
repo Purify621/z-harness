@@ -13,6 +13,8 @@ export const zh = {
   'row.instructions': '说明',
   'row.inspect': '查看',
   'menu.userOnly': '仅用户',
+  'reference.unavailable': '技能 {name} 不可用，请移除标签或启用技能后重试',
+  'reference.checkFailed': '无法检查技能，请重试或移除技能标签后发送',
 } satisfies Record<string, string>
 
 /** The skill namespace key union. */
@@ -28,6 +30,8 @@ export const en = {
   'row.instructions': 'Instructions',
   'row.inspect': 'Inspect',
   'menu.userOnly': 'user-only',
+  'reference.unavailable': 'Skill {name} is unavailable. Remove the tag or enable the skill and retry.',
+  'reference.checkFailed': 'Could not check skills. Retry or remove the skill tags before sending.',
 } satisfies Record<SkillKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -40,6 +44,8 @@ export const ja = {
   'row.instructions': '手順',
   'row.inspect': '検査',
   'menu.userOnly': 'ユーザー専用',
+  'reference.unavailable': 'スキル {name} は利用できません。タグを削除するか有効にして再試行してください。',
+  'reference.checkFailed': 'スキルを確認できません。再試行するかタグを削除して送信してください。',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -52,6 +58,8 @@ export const es = {
   'row.instructions': 'Instrucciones',
   'row.inspect': 'Inspeccionar',
   'menu.userOnly': 'solo usuario',
+  'reference.unavailable': 'La habilidad {name} no está disponible. Quita la etiqueta o activa la habilidad.',
+  'reference.checkFailed': 'No se pudieron verificar las habilidades. Reintenta o quita las etiquetas.',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -64,6 +72,8 @@ export const fr = {
   'row.instructions': 'Instructions',
   'row.inspect': 'Inspecter',
   'menu.userOnly': 'utilisateur uniquement',
+  'reference.unavailable': 'Compétence {name} indisponible. Retirez son étiquette ou activez-la.',
+  'reference.checkFailed': 'Vérification impossible. Réessayez ou retirez les étiquettes.',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -76,6 +86,8 @@ export const de = {
   'row.instructions': 'Anweisungen',
   'row.inspect': 'Inspizieren',
   'menu.userOnly': 'Nur für Benutzer',
+  'reference.unavailable': 'Skill {name} ist nicht verfügbar. Entferne das Tag oder aktiviere den Skill.',
+  'reference.checkFailed': 'Skills konnten nicht geprüft werden. Erneut versuchen oder Tags entfernen.',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -88,6 +100,8 @@ export const ru = {
   'row.instructions': 'Инструкции',
   'row.inspect': 'Осмотреть',
   'menu.userOnly': 'только для пользователей',
+  'reference.unavailable': 'Навык {name} недоступен. Удалите метку или включите навык.',
+  'reference.checkFailed': 'Не удалось проверить навыки. Повторите попытку или удалите метки.',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -100,4 +114,6 @@ export const pt = {
   'row.instructions': 'Instruções',
   'row.inspect': 'Inspecionar',
   'menu.userOnly': 'somente usuário',
+  'reference.unavailable': 'A habilidade {name} está indisponível. Remova a etiqueta ou ative a habilidade.',
+  'reference.checkFailed': 'Falha ao verificar habilidades. Tente novamente ou remova as etiquetas.',
 } satisfies Record<keyof typeof en, string>

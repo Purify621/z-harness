@@ -70,8 +70,14 @@ export function serializeDraftPrompt(
     return joinQuoteBoundaries(tokens)
   }
   if (draft.references.length === 0) return build([])
-  return Promise.all(draft.references.map(async reference => ({
-    offset: reference.offset, length: reference.length,
-    token: { kind: 'text' as const, text: await serializeReference(reference.source, reference.ref) },
-  }))).then(build)
+  return Promise.all(draft.references.map(async (reference): Promise<DraftSpan> => {
+    const { offset, length } = reference
+    let text = await serializeReference(reference.source, reference.ref)
+    // Editing up to a skill chip can remove the whitespace required by a /name gesture.
+    if (reference.appearance === 'skill') {
+      if (offset > 0 && /\S/u.test(draft.text.charAt(offset - 1))) text = ' ' + text
+      if (/\S/u.test(draft.text.charAt(offset + length))) text += ' '
+    }
+    return { offset, length, token: { kind: 'text', text } }
+  })).then(build)
 }

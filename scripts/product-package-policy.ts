@@ -62,5 +62,6 @@ export const PRODUCT_PACKAGE_POLICY: Readonly<Record<string, ProductPackagePolic
   'packages/util/package-manifest': { category: 'declarations', reason: 'Shared package metadata declarations have no runtime mount.' },
   'packages/client/config': { category: 'declarations', reason: 'Types of browser-synced plugin configuration; Client Modules implements them and plugins import them type-only.' },
   'packages/client/ui-brand-zharness': { category: 'optional', reason: 'Fork product brand mounted by the web and desktop launch overlay, outside the upstream default composition.' },
+  'packages/client/ui-home-prompts': { category: 'optional', reason: 'Task examples mounted by the 智界 Web and Desktop product overlay.' },
   'packages/client/ui-capabilities': { category: 'optional', reason: '智界 product Skills/MCP manager composed through the brand product patch, outside the upstream default composition.' },
 }

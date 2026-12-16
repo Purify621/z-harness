@@ -285,12 +285,14 @@ export interface InputActions {
   /** @returns a revision-guarded copy of the current editor selection. */
   captureInsertion(): TokenSpan
   /**
-   * Insert asynchronous text without replacing subsequent edits or reference chips.
+   * Insert a delayed result at a captured selection, append to the draft or replace the whole draft.
    * @param text - plain text to insert in one undo step.
-   * @param span - captured selection and draft revision.
+   * @param span - captured selection, append target or revision-guarded replacement. Appends and replacements focus the editor.
    * @returns false when the draft changed or submission locked the editor.
    */
-  insertText(text: string, span: TokenSpan): boolean
+  insertText(text: string, span: TokenSpan | 'end'
+    | { readonly appendWith: readonly ReferenceInsert[] }
+    | { readonly replaceWith: readonly ReferenceInsert[]; readonly draftRev: number }): boolean
   /** Replace the whole draft with plain text, removing inline reference chips. */
   setDraft(text: string): void
   /** Write the current semantic document through the mounted persistence callback. */

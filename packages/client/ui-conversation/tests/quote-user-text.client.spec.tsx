@@ -4,6 +4,16 @@ import { formatQuoteText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { parseStoredDraft } from '../src/client/draft.ts'
 import { serializeDraftPrompt } from '../src/client/input/prompt.ts'
 
+it('preserves a standalone skill gesture after editing away its separators', async () => {
+  const reference = {
+    source: 'skill', ref: '/office', label: 'Office', appearance: 'skill' as const,
+    clipboardText: '/office', offset: 1, length: 7,
+  }
+  const draft = { text: '用/office处理', references: [reference] }
+  expect(parseStoredDraft(draft)).toEqual(draft)
+  expect(await serializeDraftPrompt(draft, (_source, ref) => Promise.resolve(ref))).toBe('用 /office 处理')
+})
+
 describe('quote draft spans', () => {
   it('validates canonical clipboard text and refuses overlapping references or empty quotes', () => {
     const quote = { offset: 0, length: 7, text: 'quote' }

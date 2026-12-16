@@ -18,7 +18,8 @@ import type { CommandClaim } from '../../contract/input.ts'
 import { QuoteNode, $createQuoteNode, $isQuoteNode, REMOVE_QUOTE_COMMAND } from './QuoteNode.tsx'
 import type { QuoteNodeLabels } from './QuoteNode.tsx'
 import { registerReferenceActivation } from './reference-activation.ts'
-import { ReferenceChipNode, $createReferenceChipNode } from './chip-node.tsx'
+import { ReferenceChipNode, $createReferenceChipNode, $isReferenceChipNode } from './chip-node.tsx'
+import { REMOVE_REFERENCE_COMMAND } from './ReferenceChip.tsx'
 import { CommandChipNode, $createCommandChipNode, registerCommandChipSeat } from './command-chip-node.tsx'
 import { registerCommandChipSelection } from './command-chip-selection.ts'
 import { registerTextRefDecoration, rescanTextRefs, TextRefNode } from './text-ref.ts'
@@ -108,7 +109,9 @@ export class DraftEditorRuntime {
     const unregister = mergeRegister(
       registerPlainText(this.editor),
       this.editor.registerNodeTransform(QuoteNode, (node) => { node.setLabels(this.deps.quoteLabels()) }),
-      this.editor.registerCommand(REMOVE_QUOTE_COMMAND, key => this.removeQuote(key), COMMAND_PRIORITY_CRITICAL),
+      this.editor.registerCommand(REMOVE_QUOTE_COMMAND, key => this.removeInline(key), COMMAND_PRIORITY_CRITICAL),
+      this.editor.registerCommand(REMOVE_REFERENCE_COMMAND, key =>
+        this.editor.isEditable() && !this.editor.isComposing() && this.removeInline(key), COMMAND_PRIORITY_CRITICAL),
       this.editor.registerCommand(KEY_BACKSPACE_COMMAND, event => this.deleteAdjacentQuote(event, true), COMMAND_PRIORITY_BEFORE_CRITICAL),
       this.editor.registerCommand(KEY_DELETE_COMMAND, event => this.deleteAdjacentQuote(event, false), COMMAND_PRIORITY_BEFORE_CRITICAL),
       this.editor.registerCommand(BLUR_COMMAND, () => {
@@ -364,6 +367,26 @@ export class DraftEditorRuntime {
   }
 
   /**
+   * Write references and editable text as one undo step.
+   * @param references - references preceding the text.
+   * @param text - plain text following the references.
+   * @param mode - append a paragraph or replace the current document.
+   */
+  writeWithReferences(references: readonly ReferenceInsert[], text: string, mode: 'append' | 'replace'): void {
+    const clean = text.replace(REFERENCE_PLACEHOLDER_RE, '')
+    this.keepUndoBaseline()
+    this.applyEdit(() => {
+      const root = $getRoot()
+      const paragraph = $createParagraphNode()
+      if (mode === 'replace' || this.projection.detectText.length === 0) root.clear()
+      for (const reference of references) paragraph.append($createReferenceChipNode(reference), $createTextNode(' '))
+      paragraph.append($createTextNode(clean))
+      root.append(paragraph)
+      paragraph.selectEnd()
+    }, HISTORY_PUSH_TAG)
+  }
+
+  /**
    * Insert an ordered file-reference batch after the live selection without deleting it.
    * @param references - validated references in source order.
    * @returns whether the live insertion position accepted the batch.
@@ -399,10 +422,10 @@ export class DraftEditorRuntime {
     return applied
   }
 
-  /** Remove one quote node and leave the editor caret at its former position. */
-  private removeQuote(key: NodeKey): boolean {
+  /** Remove a quote or reference and leave the editor caret at its former position. */
+  private removeInline(key: NodeKey): boolean {
     const node = $getNodeByKey(key)
-    if (!$isQuoteNode(node)) return false
+    if (!$isQuoteNode(node) && !$isReferenceChipNode(node)) return false
     const parent = node.getParent()
     const offset = node.getIndexWithinParent()
     const separator = node.getNextSibling()
@@ -434,7 +457,7 @@ export class DraftEditorRuntime {
     }
     if (!$isQuoteNode(adjacent)) return false
     event.preventDefault()
-    return this.removeQuote(adjacent.getKey())
+    return this.removeInline(adjacent.getKey())
   }
 
   /**
@@ -515,10 +538,10 @@ export class DraftEditorRuntime {
    * refuses to restore a root without a paragraph, so an empty root gains one first.
    */
   private keepUndoBaseline(): void {
-    if (this.history.current !== null) return
     if (this.editor.getEditorState().read(() => $getRoot().isEmpty())) {
       this.editor.update(() => { $getRoot().append($createParagraphNode()) }, { discrete: true, tag: HISTORY_MERGE_TAG })
     }
+    if (this.history.current !== null) return
     this.history.current = { editor: this.editor, editorState: this.editor.getEditorState() }
   }
 

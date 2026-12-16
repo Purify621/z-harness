@@ -152,6 +152,8 @@ describe('apply', () => {
           'row.instructions': '说明',
           'row.inspect': '查看',
           'menu.userOnly': '仅用户',
+          'reference.unavailable': '技能 {name} 不可用，请移除标签或启用技能后重试',
+          'reference.checkFailed': '无法检查技能，请重试或移除技能标签后发送',
         },
         en: {
           'row.title': 'Skill',
@@ -162,6 +164,8 @@ describe('apply', () => {
           'row.instructions': 'Instructions',
           'row.inspect': 'Inspect',
           'menu.userOnly': 'user-only',
+          'reference.unavailable': 'Skill {name} is unavailable. Remove the tag or enable the skill and retry.',
+          'reference.checkFailed': 'Could not check skills. Retry or remove the skill tags before sending.',
         },
         ja: {
           'row.title': 'スキル',
@@ -172,6 +176,8 @@ describe('apply', () => {
           'row.instructions': '手順',
           'row.inspect': '検査',
           'menu.userOnly': 'ユーザー専用',
+          'reference.unavailable': 'スキル {name} は利用できません。タグを削除するか有効にして再試行してください。',
+          'reference.checkFailed': 'スキルを確認できません。再試行するかタグを削除して送信してください。',
         },
       },
     }])
@@ -467,13 +473,25 @@ describe('pick lands plain text', () => {
     expect(outcome).toEqual({ text: '/commit-helper ' })
   })
 
-  it('keeps the legacy reference codec removed and stays out of adjudication', async () => {
-    const { source } = await bench(listOk(CATALOG))
-    // Determinism lives host-side (the pre-step gesture boundary), so the
-    // source neither claims lines nor serializes reference markup.
-    expect(source.codec).toBeUndefined()
+  it('checks references once per send and keeps slash commands out of skill adjudication', async () => {
+    const { list, payloads } = countingList()
+    const { source } = await bench(list)
+    const signal = new AbortController().signal
+    expect(source.codec?.clipboardText('/deploy')).toBe('/deploy')
+    await expect(source.codec?.serialize('/deploy', signal, proj('s1'))).resolves.toBe('/deploy')
+    await expect(source.codec?.serialize('/code-review', signal, proj('s1'))).resolves.toBe('/code-review')
+    expect(payloads).toHaveLength(1)
+    await expect(source.codec?.serialize('/missing', new AbortController().signal, proj('s1')))
+      .rejects.toThrow('reference.unavailable')
+    expect(payloads).toHaveLength(2)
     expect(typeof source.matchSpace).toBe('undefined')
     expect(typeof source.matchEnter).toBe('undefined')
+  })
+
+  it('leaves a catalog failure retryable with a new submission', async () => {
+    const { source } = await bench(() => Promise.reject(new Error('offline')))
+    await expect(source.codec?.serialize('/deploy', new AbortController().signal, proj('s1')))
+      .rejects.toThrow('reference.checkFailed')
   })
 })
 

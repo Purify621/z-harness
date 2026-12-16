@@ -652,7 +652,7 @@ describe('image draft rail', () => {
   it.each([
     ['ordinary session', {}],
     ['continuable child', { subagent: CONTINUABLE_CHILD }],
-  ])('pre-checks projected image limits for %s: whole-batch refusal with product copy', (_name, session) => {
+  ])('pre-checks projected image limits for %s: keeps images that fit and refuses the rest', (_name, session) => {
     const limits = {
       maxImageBytes: 1024 * 1024,
       maxImagesPerMessage: 2,
@@ -665,11 +665,26 @@ describe('image draft rail', () => {
     const intake = (result: ReturnType<typeof bench>, files: File[]) => {
       act(() => { attachmentOwner(result.slotCalls).onAddFiles(files) })
     }
-    // Count: three at once over a two-image limit → the whole batch refused.
+    // Count: three at once over a two-image limit → the first two stay, the third is announced.
     const overCount = bench({ ...session, addFiles: vi.fn(() => null), imageLimits: limits })
-    intake(overCount, [png(8, 'a.png'), png(8, 'b.png'), png(8, 'c.png')])
-    expect(overCount.view.getByRole('alert').textContent).toContain('一条消息最多添加 2 张图片')
-    expect(overCount.props.addFiles).not.toHaveBeenCalled()
+    const batch = [png(8, 'a.png'), png(8, 'b.png'), png(8, 'c.png')]
+    intake(overCount, batch)
+    expect(overCount.view.getByRole('alert').textContent).toContain('一条消息最多添加 2 张图片，已添加 2 张，其余 1 张未添加')
+    expect(overCount.props.addFiles).toHaveBeenCalledWith([batch[0], batch[1]], undefined)
+    cleanup()
+    // Already full: nothing new is added.
+    const filledImage = png(8, 'filled.png')
+    const filled = { kind: 'image' as const, id: 'draft-filled' as DraftAttachmentId, file: filledImage, previewUrl: 'blob:filled' }
+    const full = bench({
+      ...session,
+      addFiles: vi.fn(() => null),
+      imageLimits: limits,
+      attachments: [filled, { ...filled, id: 'draft-filled-2' as DraftAttachmentId, file: png(8, 'filled-2.png') }],
+    })
+    intake(full, [png(8, 'extra.png')])
+    expect(full.view.getByRole('alert').textContent).toContain('一条消息最多添加 2 张图片')
+    expect(full.view.getByRole('alert').textContent).not.toContain('已添加')
+    expect(full.props.addFiles).not.toHaveBeenCalled()
     cleanup()
     // Per-file bytes.
     const overFile = bench({ ...session, addFiles: vi.fn(() => null), imageLimits: limits })

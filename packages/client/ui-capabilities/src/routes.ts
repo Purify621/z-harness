@@ -3,7 +3,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, sep } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { agentSourceOf, scanAllMcp } from './agents.ts'
 import { importSkills, importZip } from './import.ts'
 import { readJsonBody, sameOrigin, sendJson } from './http.ts'
@@ -12,7 +12,7 @@ import { openDirectory } from './opener.ts'
 import { addGitRepo, addLocalRepo, rootExists } from './repos.ts'
 import { dshLaunch, restartOwnedByShell, scheduleRestart, trustedRestartRequest } from './restart.ts'
 import { recomposeProfile } from './recompose.ts'
-import { deleteSkill, setSkillPolicy, updateSkillFile, userSkillsDir, validateSkillInput, writeSkill, type SkillInput } from './skills.ts'
+import { deleteSkill, packagedSkillsDir, setSkillPolicy, updateSkillFile, userSkillsDir, validateSkillInput, writeSkill, type SkillInput } from './skills.ts'
 import { findRootByUrl, loadState, pluginStateDir, removeSkillRoot, type SkillRootEntry } from './state.ts'
 import { removeTree } from './rmtree.ts'
 import { listWorkspaces, resolveWorkspacePath } from './workspaces.ts'
@@ -56,9 +56,11 @@ type SkillRow = HostSkill & {
 
 function toSkillRow(skill: HostSkill, dshHome: string | undefined): SkillRow {
   const dir = skill.resourceBase?.kind === 'directory' ? skill.resourceBase.path : undefined
-  const agent = skill.source === 'custom' ? agentSourceOf(dir, homedir()) : undefined
+  const packaged = skill.source === 'custom' && dir !== undefined && dirname(dir) === packagedSkillsDir()
+  const agent = !packaged && skill.source === 'custom' ? agentSourceOf(dir, homedir()) : undefined
   return {
     ...skill,
+    source: packaged ? 'bundled' : skill.source,
     editable: skillWritable(skill, dir, dshHome),
     removable: skill.source === 'user-dsh',
     ...(dir !== undefined ? { dir } : {}),

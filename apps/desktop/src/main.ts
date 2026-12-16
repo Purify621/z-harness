@@ -76,7 +76,7 @@ import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 import { activeProductBrand, brandLocale, installProductBrand } from './brand.ts'
 import { clearStoredSession, productDshHome, productUserView, readProductServices, readStoredSession, SESSION_USER_ENV } from './cos-api.ts'
-import { downloadZhijieInstaller, findZhijieUpdate } from './cos-desktop-update.ts'
+import { CosDesktopUpdateSession } from './cos-update-session.ts'
 import { DesktopCosPage } from './cos-page-view.ts'
 import { CosLoginCancelled } from './cos-login-api.ts'
 import { closeProductLoginWindow, hasProductLoginWindow } from './cos-login-window.ts'
@@ -108,11 +108,6 @@ app.setAppLogsPath()
 
 function currentDesktopLocale(): ReturnType<typeof resolveDesktopLocale> {
   return brandLocale(resolveDesktopLocale(windowsLanguage ?? app.getLocale()), activeProductBrand())
-}
-/** Decimal megabytes, or whole kilobytes below one megabyte. */
-function formatDownloadSize(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 /** Quit without the task confirmation; the caller has already decided the application must stop. */
 function quitWithoutConfirmation(): void {
@@ -858,17 +853,23 @@ async function main(): Promise<void> {
     () => ({ configVersion, unlocked: channelState?.unlocked ?? false, bundledDshVersion: readBundledDshVersion() }),
   )
 
-  if (initialChannel.kind === 'error') updates.suspendConfiguration(initialChannel.error.path)
+  const productUpdates = activeProductBrand() === undefined ? undefined : new CosDesktopUpdateSession(publishUpdate, {
+    enabled: () => app.isPackaged,
+    currentVersion: () => app.getVersion(),
+    readOrigin: async () => (await readProductServices()).cosOrigin,
+    readToken: async () => (await readStoredSession(productDshHome()))?.token,
+  })
+  if (productUpdates === undefined && initialChannel.kind === 'error') updates.suspendConfiguration(initialChannel.error.path)
   const publishChannel = (state: DesktopChannelState): DesktopChannelState => {
     channelState = state
     for (const window of BrowserWindow.getAllWindows()) {
       window.webContents.send(DESKTOP_IPC.updatesChannelChanged, state)
-      window.webContents.send(DESKTOP_IPC.updatesPresentation, updatePresentation(updates.state))
+      window.webContents.send(DESKTOP_IPC.updatesPresentation, updatePresentation(updateState))
     }
     return state
   }
 
-  const updateSchedule = new DesktopUpdateSchedule(updates, resolveDesktopUpdateScheduleConfig(process.env))
+  const updateSchedule = new DesktopUpdateSchedule(productUpdates ?? updates, resolveDesktopUpdateScheduleConfig(process.env))
 
   const downloadUpdate = async (version: string, revision = updates.revision): Promise<DesktopUpdateState> => {
     void track('desktop_upgrade_click', {})
@@ -1060,7 +1061,7 @@ async function main(): Promise<void> {
   })
   ipcMain.handle(DESKTOP_IPC.updatesStatus, (event) => {
     assertProductSender(event)
-    return updatePresentation(updates.state)
+    return updatePresentation(updateState)
   })
   ipcMain.handle(DESKTOP_IPC.deviceInfo, (event) => {
     assertProductSender(event)
@@ -1169,107 +1170,119 @@ async function main(): Promise<void> {
 
   let promptOperation: Promise<void> | undefined
   let policyAuthenticationQueued = false
-  /** Present check results only while their captured channel revision remains current. */
-  const promptCosRelease = async (): Promise<void> => {
-    const services = await readProductServices()
-    const session = await readStoredSession(productDshHome())
-    if (session === undefined) {
+  /** Product builds probe COS and then follow the ordinary indicator: click downloads, ready asks to restart. */
+  const promptProductUpdate = async (manual = false): Promise<void> => {
+    const updatesForProduct = productUpdates
+    if (updatesForProduct === undefined) return
+    if (!manual && (updatesForProduct.state.phase === 'downloading' || updatesForProduct.state.phase === 'verifying')) {
       await ordinaryMessageBox({ type: 'info', title: locale.messages.updateCheckTitle,
-        message: '请先登录后再检查更新。', buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
+        message: updatesForProduct.state.phase === 'downloading' ? locale.messages.updateDownloadInProgress : locale.messages.updateVerifying,
+        detail: updatesForProduct.state.phase === 'downloading' ? locale.messages.updateDownloadDetail : '',
+        buttons: [locale.messages.updateClose], cancelId: 0 })
       return
     }
-    const controller = new AbortController()
-    ordinaryDialogs.add(controller)
-    const parent = currentDialogWindow()
-    const progress = parent === undefined ? Promise.resolve() : updateDialog.show(parent, { type: 'info', title: locale.messages.updateCheckTitle,
-      message: locale.messages.updateChecking, buttons: [locale.messages.later], cancelId: 0, signal: controller.signal })
+    let state = updatesForProduct.state
+    let controller: AbortController | undefined
+    let progress: Promise<unknown> | undefined
     try {
-      const release = await findZhijieUpdate(services.cosOrigin, session.token, app.getVersion())
-      controller.abort()
-      await progress
-      if (release === undefined) {
+      if (manual || state.phase === 'idle' || (state.phase === 'error' && state.failedOperation === 'check')) {
+        controller = new AbortController()
+        ordinaryDialogs.add(controller)
+        const parent = currentDialogWindow()
+        progress = parent === undefined ? Promise.resolve() : updateDialog.show(parent, { type: 'info', title: locale.messages.updateCheckTitle,
+          message: locale.messages.updateChecking, buttons: [locale.messages.later], cancelId: 0, signal: controller.signal })
+        state = await updateSchedule.check(true)
+      }
+      if (state.phase === 'error' && state.failedOperation === 'check') {
+        if (state.message === '请先登录后再检查更新。') {
+          await ordinaryMessageBox({ type: 'info', title: locale.messages.updateCheckTitle,
+            message: state.message, buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
+        } else await showUpdateFailure(state)
+        return
+      }
+      if (state.phase === 'idle') {
         await ordinaryMessageBox({ type: 'info', title: locale.messages.updateCheckTitle,
           message: locale.messages.updateCurrent,
           detail: formatDesktopMessage(locale.messages.updateCurrentDetail, { version: app.getVersion() }),
           buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
         return
       }
-      const choice = await ordinaryMessageBox({ type: 'info', title: locale.messages.updateCheckTitle,
-        message: `发现新版本 ${release.version}`,
-        detail: release.description,
-        buttons: ['下载并安装', locale.messages.later], cancelId: 1 })
-      if (choice.response !== 0) return
-      const downloadParent = currentDialogWindow()
-      const downloadAbort = new AbortController()
-      ordinaryDialogs.add(downloadAbort)
-      const downloadState: { current: 'running' | 'done' | 'cancelled' } = { current: 'running' }
-      let shownPercent = -1
-      const downloadMessage = (received: number, total: number | undefined): string => {
-        if (total === undefined) return formatDesktopMessage(locale.messages.updateDownloadingBytes, { size: formatDownloadSize(received) })
-        const percent = String(Math.min(100, Math.floor(received * 100 / total)))
-        return formatDesktopMessage(locale.messages.updateDownloading, { percent })
+      if (state.phase === 'ready' || (state.phase === 'error' && state.failedOperation === 'install')) {
+        await installProductUpdate(state.version ?? '')
+        return
       }
-      const downloadDialog = downloadParent === undefined || downloadParent.isDestroyed() ? undefined : updateDialog.show(downloadParent, {
-        type: 'info', title: locale.messages.updateCheckTitle,
-        message: downloadMessage(0, 1),
-        buttons: [locale.messages.later], cancelId: 0, signal: downloadAbort.signal,
-      })
-      void downloadDialog?.then((result) => {
-        if (downloadState.current === 'running' && result.response === 0) {
-          downloadState.current = 'cancelled'
-          downloadAbort.abort()
+      if (state.phase !== 'available' && !(state.phase === 'error' && state.failedOperation === 'download')) return
+      if (manual && state.version !== undefined) {
+        const result = await ordinaryMessageBox({ title: locale.messages.updateCheckTitle,
+          message: formatDesktopMessage(locale.messages.updateAvailable, { version: state.version }),
+          detail: updatesForProduct.release?.description === undefined || updatesForProduct.release.description === ''
+            ? locale.messages.updateDetail : updatesForProduct.release.description,
+          buttons: [locale.messages.updateDownload, locale.messages.later], cancelId: 1 })
+        if (result.response !== 0) return
+      }
+      if (state.version === undefined) return
+      controller?.abort()
+      const downloaded = await updatesForProduct.download(state.version)
+      if (downloaded.phase === 'error') { await showUpdateFailure(downloaded); return }
+      if (downloaded.phase === 'ready' && downloaded.version !== undefined) await installProductUpdate(downloaded.version)
+    } finally {
+      controller?.abort()
+      if (controller !== undefined) ordinaryDialogs.delete(controller)
+      await progress
+    }
+  }
+
+  const installProductUpdate = async (version: string): Promise<void> => {
+    const updatesForProduct = productUpdates
+    const installer = updatesForProduct?.installer
+    if (updatesForProduct === undefined || installer === undefined) return
+    const host = backend.host
+    const active = host === undefined ? false : await host.updateTasks('inspect')
+    const parent = currentDialogWindow()
+    const ready = desktopUpdateReadyConfirmation(locale.messages, version, process.platform)
+    const confirmation = {
+      type: active ? 'warning' as const : 'info' as const, title: locale.messages.updateTitle,
+      message: active ? locale.messages.updateActiveTasks : ready.message,
+      detail: active ? locale.messages.updateActiveTasksDetail : ready.detail,
+      buttons: active
+        ? [locale.messages.updateStopTasks, locale.messages.updateLater]
+        : [locale.messages.installAndRestart, locale.messages.updateLater],
+      defaultId: 1, cancelId: 1,
+    }
+    const result = parent === undefined ? await ordinaryMessageBox(confirmation) : await updateDialog.show(parent, confirmation)
+    if (result.response !== 0) return
+    updatesForProduct.note({ phase: 'installing', version })
+    try {
+      if (host !== undefined) {
+        const stillActive = await host.updateTasks('lock')
+        if (stillActive && !active) {
+          await host.updateTasks('unlock').catch((unlockError: unknown) => { console.error(unlockError) })
+          updatesForProduct.note({ phase: 'ready', version })
+          await showUpdateFailure({ phase: 'error', failedOperation: 'install', preparationFailure: 'tasks-changed', message: locale.messages.updateTasksChanged, version })
+          return
         }
-      })
-      let installer: string
-      try {
-        installer = await downloadZhijieInstaller(services.cosOrigin, session.token, release, fetch, (received, total) => {
-          if (downloadState.current !== 'running') return
-          const percent = total === undefined ? undefined : Math.min(100, Math.floor(received * 100 / total))
-          const mark = percent ?? Math.floor(received / (256 * 1024))
-          if (mark === shownPercent) return
-          shownPercent = mark
-          if (downloadParent !== undefined && !downloadParent.isDestroyed()) {
-            downloadParent.setProgressBar(percent === undefined ? 2 : percent / 100)
-          }
-          updateDialog.replaceMessage(downloadMessage(received, total))
-        }, downloadAbort.signal)
-      } catch (error) {
-        if (downloadState.current === 'cancelled' || downloadAbort.signal.aborted) return
-        throw error
-      } finally {
-        if (downloadParent !== undefined && !downloadParent.isDestroyed()) downloadParent.setProgressBar(-1)
-        ordinaryDialogs.delete(downloadAbort)
       }
-      if (downloadState.current === 'cancelled') return
-      downloadState.current = 'done'
-      updateDialog.cancel()
-      await downloadDialog
-      // Stop owned processes before the installer starts its exit wait. quitWithoutConfirmation
-      // otherwise spends that wait inside before-quit cleanup, and the installer gives up.
       await platformView.closeAndWait()
       cosPage.dispose()
-      await disposeFileDrag().catch((error: unknown) => { console.error(error) })
+      await disposeFileDrag().catch((disposeError: unknown) => { console.error(disposeError) })
       await Promise.all([backend.stop(), stopOperationReports()])
       shellInstallerOwnsQuit = true
-      // /S --updated --force-run matches quitAndInstall(true, true): silent in-place install,
-      // wait until this process exits, then relaunch. A wizard would keep this process alive.
       const child = spawn(installer, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' })
       child.unref()
       quitWithoutConfirmation()
     } catch (error) {
-      controller.abort()
-      await progress
-      const message = error instanceof Error ? error.message : '检查更新失败'
-      await ordinaryMessageBox({ type: 'error', title: locale.messages.updateCheckTitle,
-        message, buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
-    } finally {
-      ordinaryDialogs.delete(controller)
+      if (host !== undefined) await host.updateTasks('unlock').catch((unlockError: unknown) => { console.error(unlockError) })
+      const failed = updatesForProduct.note({
+        phase: 'error', failedOperation: 'install', version,
+        message: error instanceof Error ? error.message : '安装失败',
+      })
+      await showUpdateFailure(failed)
     }
   }
 
   const openUpdatePrompt = (manual = false): Promise<void> => {
-    if (activeProductBrand() !== undefined) {
-      promptOperation ??= promptCosRelease().finally(() => { promptOperation = undefined })
+    if (productUpdates !== undefined) {
+      promptOperation ??= promptProductUpdate(manual).finally(() => { promptOperation = undefined })
       return promptOperation
     }
     if (channelState?.error !== undefined) {

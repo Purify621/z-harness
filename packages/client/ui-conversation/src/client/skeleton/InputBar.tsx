@@ -242,12 +242,11 @@ export const InputBar = memo(function InputBar({
     return installDraftWheel(scrollRef)
   }, [])
 
-  // Intake pre-check: an addition that would break a projected image limit is
-  // refused as a whole batch, announced immediately, and never enters the
-  // rail. Only the image subset is limit-checked: generic files carry no
-  // client-side size or count limit and upload as soon as they are picked.
-  // The host enforces the same image limits at submit for callers that bypass
-  // this composer.
+  // Intake pre-check. A count overflow keeps the images that still fit, in
+  // pick order, and says how many were left out. Size overflows still refuse
+  // the files that would be added. Generic files have no client-side size or
+  // count limit. The host enforces the same image limits at submit for callers
+  // that bypass this composer.
   const intakeFiles = useCallback((files: readonly File[], directories?: ReadonlySet<File>): void => {
     if (uploadDenied || locked || machineBusy || (subagent !== null && !continuable)
       || addFiles === undefined || files.length === 0) return
@@ -257,23 +256,54 @@ export const InputBar = memo(function InputBar({
       if (continuable && files.some(file => directories?.has(file) || !isImageMediaType(file.type))) {
         return t('image.unsupportedType')
       }
+      let accepted: readonly File[] = files
+      let keptImages = 0
+      let skippedImages = 0
       if (imageLimits !== undefined) {
         const mediaTypes = imageLimits.mediaTypes as readonly string[]
-        const images = files.filter(file => mediaTypes.includes(file.type))
-        const imageAttachments = attachments.filter(attachment => attachment.kind === 'image')
-        if (imageAttachments.length + images.length > imageLimits.maxImagesPerMessage) {
-          return t('image.tooMany', { count: imageLimits.maxImagesPerMessage })
+        const isImage = (file: File): boolean => mediaTypes.includes(file.type)
+        const room = imageLimits.maxImagesPerMessage - attachments.filter(attachment => attachment.kind === 'image').length
+        const fitting: File[] = []
+        for (const file of files) {
+          if (!isImage(file)) {
+            fitting.push(file)
+            continue
+          }
+          if (keptImages >= room) {
+            skippedImages += 1
+            continue
+          }
+          keptImages += 1
+          fitting.push(file)
         }
+        accepted = fitting
+        const images = fitting.filter(isImage)
         if (images.some(file => file.size > imageLimits.maxImageBytes)) {
           return t('image.fileTooLarge', { size: imageSizeText(imageLimits.maxImageBytes) })
         }
-        const total = imageAttachments.reduce((sum, attachment) => sum + attachment.file.size, 0)
+        const total = attachments.filter(attachment => attachment.kind === 'image')
+          .reduce((sum, attachment) => sum + attachment.file.size, 0)
           + images.reduce((sum, file) => sum + file.size, 0)
         if (total > imageLimits.maxMessageImageBytes) {
           return t('image.totalTooLarge', { size: imageSizeText(imageLimits.maxMessageImageBytes) })
         }
       }
-      return addFiles(files, directories)
+      if (accepted.length === 0) return t('image.tooMany', { count: imageLimits?.maxImagesPerMessage ?? 0 })
+      const acceptedDirectories = directories === undefined
+        ? undefined
+        : new Set([...directories].filter(file => accepted.includes(file)))
+      const failure = addFiles(
+        accepted,
+        acceptedDirectories !== undefined && acceptedDirectories.size > 0 ? acceptedDirectories : undefined,
+      )
+      if (failure !== null) return failure
+      if (skippedImages === 0) return null
+      if (keptImages === 0) return t('image.tooMany', { count: imageLimits?.maxImagesPerMessage ?? 0 })
+      return t('image.tooManyKept', {
+        count: imageLimits?.maxImagesPerMessage ?? keptImages,
+        kept: keptImages,
+        skipped: skippedImages,
+      })
     })()
     if (rejected !== null) showToast(rejected)
   }, [uploadDenied, locked, machineBusy, subagent, continuable, addFiles, attachments, imageLimits, showToast, t])
@@ -497,6 +527,7 @@ export const InputBar = memo(function InputBar({
           editorDisabled={editorDisabled}
           phase={input?.phase ?? 'inert'}
           placeholderText={placeholderText}
+          skillRemoveLabel={t('skill.remove')}
           placeholderSessionId={editable && !canSteerQueue ? sessionId : undefined}
           renderSlotChain={renderSlotChain}
           ariaLabel={workspaceTrigger ? t('hero.chooseWorkspace') : placeholderText}

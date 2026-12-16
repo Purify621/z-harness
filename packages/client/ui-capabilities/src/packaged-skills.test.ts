@@ -22,16 +22,16 @@ function readFrontmatter(path: string): { name?: unknown; description?: unknown 
 }
 
 describe('packaged skills', () => {
-  it('ships the two vendored skills with licenses', () => {
+  it('ships the product skills alongside the two licensed upstream skills', () => {
     expect(readdirSync(packagedSkillsDir(), { withFileTypes: true })
       .filter(entry => entry.isDirectory()).map(entry => entry.name).sort())
-      .toEqual(['find-skills', 'skill-creator'])
+      .toEqual(['find-skills', 'skill-creator', 'zj-data-analysis', 'zj-ppt'])
     expect(existsSync(join(packagedSkillsDir(), 'skill-creator', 'LICENSE.txt'))).toBe(true)
     expect(existsSync(join(packagedSkillsDir(), 'find-skills', 'LICENSE'))).toBe(true)
   })
 
   it('keeps every skill directory loadable by the scanner', () => {
-    for (const name of ['find-skills', 'skill-creator']) {
+    for (const name of ['find-skills', 'skill-creator', 'zj-data-analysis', 'zj-ppt']) {
       const frontmatter = readFrontmatter(join(packagedSkillsDir(), name, 'SKILL.md'))
       expect(frontmatter.name, `${name} frontmatter name`).toBe(name)
       expect(SKILL_NAME.test(String(frontmatter.name)), `${name} name grammar`).toBe(true)

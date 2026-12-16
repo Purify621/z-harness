@@ -14,6 +14,46 @@
   font-weight: 500;
 }
 
+.skill {
+  align-items: center;
+  vertical-align: middle;
+  padding-inline: 8px 2px;
+  background: var(--dsw-alias-state-business-tertiary);
+  border-radius: var(--dsw-radius-sm);
+  line-height: 22px;
+  font-size: 13px;
+}
+
+.remove {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .remove:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.remove:focus-visible {
+  outline: 2px solid currentColor;
+}
+
+@media (pointer: coarse) {
+  .remove {
+    width: 32px;
+    height: 32px;
+  }
+}
+
 .icon {
   flex: none;
   align-self: center;

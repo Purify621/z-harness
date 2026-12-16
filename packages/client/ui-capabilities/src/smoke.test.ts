@@ -111,11 +111,11 @@ describe.skipIf(process.env.DSH_DESKTOP_PLUGIN_SMOKE !== '1' || !guard || !nodeO
     expect(skillsResponse.status).toBe(200)
     const skillsBody = await skillsResponse.json() as { skills?: Array<{ name: string; source: string; editable: boolean }> }
     expect(Array.isArray(skillsBody.skills)).toBe(true)
-    for (const vendored of ['skill-creator', 'find-skills']) {
+    for (const vendored of ['skill-creator', 'find-skills', 'zj-data-analysis', 'zj-ppt']) {
       const row = skillsBody.skills?.find(skill => skill.name === vendored)
       expect(row, `${vendored} in catalog`).toBeDefined()
       expect(row?.editable).toBe(false)
-      expect(row?.source).toBe('custom')
+      expect(row?.source).toBe('bundled')
     }
 
     // 4. Write a user skill; the watched root picks it up into the catalog.

@@ -8,25 +8,17 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import { existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { agentSkillMountRoots } from './agents.ts'
 import { activeProfileContext, argvProfile, dshHomeDir, profileDir } from './profile.ts'
 import { mountCapabilitiesRoutes } from './routes.ts'
 import { loadState } from './state.ts'
+import { packagedSkillsDir } from './skills.ts'
 import type { CapabilitiesHost } from './types.ts'
 
 export const name = '@deepseek-ai/dsh-client-ui-capabilities'
 
-/**
- * The package's own vendored skills (`skills/` at the package root — resolves
- * identically from src/ under vitest and from lib/ when installed). Scanned as
- * a custom root, so every session sees them through the registry's global
- * layer while the files stay zero-copy and travel with plugin installs.
- */
-export function packagedSkillsDir(): string {
-  return join(dirname(fileURLToPath(import.meta.url)), '..', 'skills')
-}
+export { packagedSkillsDir }
 
 /** Optional cordis.yml configuration; profile defaults to the booted one. */
 export interface Config {

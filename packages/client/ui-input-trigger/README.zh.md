@@ -38,6 +38,8 @@ kind: "package-reference"
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
+控制器将目标 Session、引用和提交信号传给 `ReferenceCodec.serialize`。草稿移到其他工作区后，来源也可根据目标 Session 校验标签。
+
 菜单采用共享 `MenuSurface` 材质，包括用于背景模糊的 macOS 底层；自定义内容遵循[菜单规则](../../../docs/web-styling.zh.md#component-rules)。
 
 <details>

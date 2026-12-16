@@ -16,6 +16,8 @@
 - insert:
     - id: ui-capabilities
       name: '@deepseek-ai/dsh-client-ui-capabilities'
+    - id: ui-home-prompts
+      name: '@deepseek-ai/dsh-client-ui-home-prompts'
 - id: llm-deepseek
   disabled: true
 - id: llm-deepseek-account
@@ -31,6 +33,10 @@
 - id: storage-json
   config:
     root: !!js dshHomePath('users/' + (process.env.DSH_ZJH_USER_ID || 'signed-out') + '/storages')
+# One draft admits the same image count the Qwen route can send. Further images stay out of the draft.
+- id: attachment-local
+  config:
+    maxImagesPerMessage: 8
 - insert:
     - id: llm-pi-ai-qwen
       name: '@deepseek-ai/dsh-llm-pi-ai/provider'
@@ -40,6 +46,9 @@
         apiKeyEnv: QWEN_API_KEY
         api: openai-completions
         baseURL: http://10.10.0.238:8000/v1
+        # Serving limit is MM_IMAGE=8. Keep the newest eight images; each extra one offloads the oldest.
+        maxRequestImages: 8
+        imageOffloadCountQuantum: 1
         compat:
           maxTokensField: max_tokens
         models:

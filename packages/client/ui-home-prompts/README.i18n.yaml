@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/client/ui-home-prompts/README.md
+/:
+  en: 5308250dab20d8dd
+  zh: 5e603a0e86b2ba3d
+/deepseek-ai-dsh-client-ui-home-prompts:
+  en: 1e6c659d30db21c1
+  zh: ce733bcd1363564b
+/deepseek-ai-dsh-client-ui-home-prompts/summary:
+  en: 04714936df81c9ad
+  zh: eaf3ed4f9b90597a
+/deepseek-ai-dsh-client-ui-home-prompts/skill-tags:
+  en: fd1bae4b7b438d3b
+  zh: 28bdc0fbb4c47b26
+/deepseek-ai-dsh-client-ui-home-prompts/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-client-ui-home-prompts/model-experience/user-submission:
+  en: 7959df2d8ab9a720
+  zh: 25279e957069b206
+/deepseek-ai-dsh-client-ui-home-prompts/model-experience/user-submission/what-the-model-sees:
+  en: fe6bfc3a9c919c64
+  zh: c8beb39713172e3f
+/deepseek-ai-dsh-client-ui-home-prompts/model-experience/user-submission/token-effect:
+  en: 6e2412d71a10b1fd
+  zh: 49dabaa8e1944afa
+/deepseek-ai-dsh-client-ui-home-prompts/model-experience/user-submission/kv-cache-effect:
+  en: 6643cb5a495ebe47
+  zh: 81dd42a7a3d7b3b0
+/deepseek-ai-dsh-client-ui-home-prompts/known-limitations-and-deferred-work:
+  en: dec1a22a1132e3d3
+  zh: 1005fff356fce895

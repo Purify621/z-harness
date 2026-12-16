@@ -25,6 +25,7 @@
     "@deepseek-ai/dsh-app-boot": "workspace:*",
     "@deepseek-ai/dsh-client-connection": "workspace:*",
     "@deepseek-ai/dsh-client-ui-brand-zharness": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-home-prompts": "workspace:*",
     "@deepseek-ai/dsh-client-ui-capabilities": "workspace:*",
     "@deepseek-ai/dsh-host-webserver": "workspace:*",
     "@deepseek-ai/dsh-host-authentication-desktop": "workspace:*",
