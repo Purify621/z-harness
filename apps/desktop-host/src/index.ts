@@ -17,6 +17,7 @@ import * as sharedTexture from './shared-texture.ts'
 import { installDesktopUpdateTaskControl } from './update-tasks.ts'
 import { installDesktopQuitInspection } from './quit-inspection.ts'
 import { installPlatformSessionPublisher } from './platform-session.ts'
+import { installTokenUsageReporter } from './token-usage-report.ts'
 import { installOperationDiagnostics } from './operation-diagnostics.ts'
 import { DesktopAuthenticationEnd, receiveDesktopSecret } from './authentication.ts'
 import * as DesktopAuthentication from '@deepseek-ai/dsh-host-authentication-desktop'
@@ -175,6 +176,7 @@ async function main(): Promise<void> {
   control.quitInspection = installDesktopQuitInspection(ctx)
   if (receiverPath !== undefined) ctx.provide('desktopFrameReceiver', { path: receiverPath })
   await ctx.plugin(sharedTexture)
+  installTokenUsageReporter(ctx)
   installPlatformSessionPublisher(ctx, (session) => {
     if (process.connected) process.send?.({ type: 'platform-session', session })
   })
