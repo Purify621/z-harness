@@ -16,8 +16,21 @@ function localClock(clock: UndoClock, sent: number): UndoClock {
   return clock.at < sent || clock.at > now ? { ...clock, at: now } : clock
 }
 
-/** @returns a newest-first undo queue with independent expiry for each removal. */
-export function undoQueue() {
+interface UndoQueue {
+  snapshot: () => { batch: Batch; clock: UndoClock } | undefined
+  subscribe: (listener: () => void) => () => void
+  offer: (result: Removal, total: number, sent: number) => void
+  hold: (batch: Batch, paused: boolean) => void
+  dismiss: (batch: Batch) => void
+  restore: (batch: Batch) => Promise<{ failed: MaterialId[] } | undefined>
+  dispose: () => void
+}
+
+/**
+ * Track pending removals across panel switches for a single account.
+ * @returns a newest-first undo queue with independent expiry for each removal.
+ */
+export function undoQueue(): UndoQueue {
   let batches: Batch[] = []
   let timer: ReturnType<typeof setTimeout> | undefined
   const listeners = new Set<() => void>()

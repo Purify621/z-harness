@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { basename, isAbsolute, normalize } from 'node:path'
 import { z } from 'zod'
-import { defineDomain, domainTable, type KvTable } from '@deepseek-ai/dsh-storage-domain'
+import { defineDomain, type DomainTableSpec, type KvTable } from '@deepseek-ai/dsh-storage-domain'
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tool-present/types'
@@ -41,10 +41,12 @@ const record = z.discriminatedUnion('removed', [saved, z.object({ removed: z.lit
 /** A new file before it joins its other origins. */
 export type Candidate = Pick<Entry, 'name' | 'bytes' | 'media' | 'location'>
 
+const items: DomainTableSpec<MaterialId, RecordValue> = { valueSchema: record }
+
 /** User-scoped storage follows the product's storage backend. */
 export const spec = defineDomain({
   name: 'materials', version: 1, layout: 'per-record',
-  tables: { items: domainTable<MaterialId, RecordValue>(record) },
+  tables: { items },
 })
 
 /**
@@ -101,10 +103,11 @@ export function collect(header: SessionHeader, event: SessionEvent): [Candidate,
 }
 
 /**
+ * Recover the initial source and date without changing the saved record.
  * @param entry - current or legacy catalogue record.
  * @returns immutable intake facts, reconstructed from the earliest surviving evidence for legacy rows.
  */
-export function intake(entry: Entry) {
+export function intake(entry: Entry): Pick<Material, 'firstSource' | 'firstTime'> {
   const oldest = entry.origins.at(-1)
   return {
     firstSource: entry.firstSource ?? (entry.manual ? 'manual' as const : oldest?.source ?? 'manual' as const),

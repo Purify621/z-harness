@@ -1,16 +1,21 @@
 /** Virtual rows and background reference checks share the visible key range. */
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { useVirtualizer } from '@tanstack/react-virtual'
+import { useVirtualizer, type ReactVirtualizer } from '@tanstack/react-virtual'
 import { checkBatch, type Library, type MaterialId, type FileStatus } from '../protocol.ts'
 import { inspectBatch } from './requests.ts'
 
 /**
+ * Measure visible rows and track the column count of a responsive grid.
  * @param ids - filtered keys in display order, including offscreen matches.
  * @param grid - group cards by the column count supplied by the stylesheet.
  * @param picker - the composer uses shorter list rows.
  * @returns the scroll owner and measured groups of items.
  */
-export function useVisibleRows(ids: MaterialId[], grid: boolean, picker: boolean) {
+export function useVisibleRows(ids: MaterialId[], grid: boolean, picker: boolean): {
+  list: RefObject<HTMLDivElement | null>
+  virtual: ReactVirtualizer<HTMLDivElement, Element>
+  width: number
+} {
   const list = useRef<HTMLDivElement>(null)
   const [columns, setColumns] = useState(1)
   const width = grid ? columns : 1
@@ -40,12 +45,13 @@ export function useVisibleRows(ids: MaterialId[], grid: boolean, picker: boolean
 }
 
 /**
+ * Check local references in batches, prioritizing items near the viewport.
  * @param rows - unchanged snapshot identity for the lifetime of a scan.
  * @param list - mounted cards take priority after every scroll.
  * @param publish - merge a group of observations into the active browser.
  */
 export function useReferenceChecks(rows: Library['rows'] | undefined, list: RefObject<HTMLDivElement | null>,
-  publish: (changes: Map<MaterialId, FileStatus>) => void) {
+  publish: (changes: Map<MaterialId, FileStatus>) => void): void {
   useEffect(() => {
     if (!rows) return
     const pending = new Set(rows.filter(file => file.path).map(file => file.id))

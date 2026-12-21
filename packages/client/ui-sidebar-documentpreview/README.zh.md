@@ -9,8 +9,6 @@ kind: "package-reference"
 
 ## 概述
 
-主页面可通过根级组件工厂 `document.sheet`、`document.pdf`、`document.image`、`document.html` 和 `document.markdown` 预览已授权的完整文件。调用方负责读取资料、按文件标识重新挂载视图及在需要时转换 Office 文件。阅读器只在当前视图内保留状态。HTML 使用静态模式。`documentThumbnail` 服务将 PDF 首页或首个可见工作表的局部内容渲染为静态 PNG，任务结束或取消后释放解析工作线程。
-
 在右侧 Sidebar 预览文件，并切换已注册的渲染器。Markdown 和代码支持分页文本；PDF、HTML、常见图片和表格接收完整字节；未知扩展名使用纯文本。Word 与 PowerPoint 文档在本地转换为 PDF；表格在浏览器内打开。tab 提供文件状态、渲染器选择、换行以及自动或手动重新载入。插件可在头部和不支持预览的空态中添加本地打开控件。
 
 ## 目录
@@ -29,6 +27,8 @@ kind: "package-reference"
 
 <a id="what-it-registers"></a>
 ## 注册了什么
+
+主页面可通过根级组件工厂 `document.sheet`、`document.pdf`、`document.image`、`document.html` 和 `document.markdown` 预览已授权的完整文件。调用方负责读取资料、按文件标识重新挂载视图及在需要时转换 Office 文件。阅读器只在当前视图内保留状态。HTML 使用静态模式。`documentThumbnail` 服务将 PDF 首页或首个可见工作表的局部内容渲染为静态 PNG，任务结束或取消后释放解析工作线程。
 
 压缩摘要标签显示所选聊天行提供的 Markdown。切换会话时保留标签，刷新页面后标签关闭，从原行重新打开即可再次读取对应事件。
 

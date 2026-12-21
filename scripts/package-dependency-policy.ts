@@ -112,6 +112,8 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   // Agent notifications must use the installed Agent and scope dispatch implementation; a side conversation's
   // setup installs model selection into the installed Agent scope.
   '@deepseek-ai/dsh-agent': ['emitAgentEvent', 'installModelSelection'],
+  // Migration must use the installed attachment provider's on-disk layout and image normalization.
+  '@deepseek-ai/dsh-attachment-local': ['importLocalAttachment'],
   // File queries and launches use the Host's installed desktop integration.
   '@deepseek-ai/dsh-native-command': [
     'canOpenNativePath', 'nativeFileManager', 'nativeFileApplications', 'openNativeFileApplication',

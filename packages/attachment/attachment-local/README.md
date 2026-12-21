@@ -9,8 +9,6 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`importLocalAttachment` copies one caller-authorized historical file or normalized image after digest verification. It leaves existing private objects and the legacy directory intact.
-
 Store images and generic file attachments durably below `DSH_HOME` on the machine running DSH. Images are validated, normalized for model requests, and cached per route; generic files are preserved byte-for-byte without admission limits. Identical bytes are stored once even when uploads use different display names, reads verify file length and content, and admitted images remain readable if limits later tighten. The shipped `dsh` composition uses this package without configuration. Objects remain local to one machine and are never deleted automatically.
 
 ## Table of Contents
@@ -116,6 +114,8 @@ Generic-file bytes have one canonical object at `<DSH_HOME>/attachments/v1/file-
 
 <a id="further-exploration"></a>
 ## Further Exploration
+
+`importLocalAttachment` copies one caller-authorized historical file or normalized image after digest verification. It leaves existing private objects and the legacy directory intact.
 
 For the full service contract and payload types, read the subsystem reference; for the capability this storage backs, read the seam package.
 

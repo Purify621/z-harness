@@ -77,6 +77,7 @@ export interface UndoClock {
 }
 
 /**
+ * Deduct elapsed time from a pending removal’s active and absolute limits.
  * @param clock - time budgets at the previous transition.
  * @param at - current time in the same clock domain.
  * @param paused - whether the active budget stops after this transition.

@@ -14,19 +14,27 @@ import { mkdir, readFile, writeFile, stat, unlink } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve as absolute } from 'node:path'
 import { tmpdir } from 'node:os'
 import { z } from 'zod'
-import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
+import { defineDomain, type DomainTableSpec } from '@deepseek-ai/dsh-storage-domain'
 import { register, spec, collect, row, identity, intake, type Entry, type Candidate } from './catalog.ts'
 import { advanceUndo, checkBatch, undoLimitMs, undoMs, route, type Library, type MaterialId, type FileStatus, type UndoClock } from './protocol.ts'
 
 /** Local storage and transfer limits. */
 export interface Config {
+  /** Absolute directory for the current account's stored copies. */
   root: string
+  /** Maximum bytes in one upload, read or converted PDF. */
   maxBytes: number
+  /** Optional previous attachment directory for migrating records from this account's history. */
   legacyAttachments?: string
+  /** Milliseconds between checks of the original file during preview. */
   checkIntervalMs: number
+  /** Maximum concurrent file checks in a status request. */
   checkConcurrency: number
+  /** Maximum concurrent thumbnail renders per library client. */
   thumbnailConcurrency: number
+  /** Maximum number of thumbnail entries retained per library client. */
   thumbnailCacheSize: number
+  /** Byte limit for the selected files and the resulting ZIP including headers. */
   maxArchiveBytes: number
 }
 
@@ -47,9 +55,10 @@ export const inject = ['connection', 'sessionQuery', 'storageDomain', 'fs', 'att
 
 const id = z.string().regex(/^[a-f0-9]{64}$/).transform(value => value as MaterialId)
 const view = z.enum(['grid', 'list'])
+const display: DomainTableSpec<'view', Library['view']> = { valueSchema: view }
 const preferences = defineDomain({
   name: 'material_preferences', version: 1, layout: 'per-record',
-  tables: { display: domainTable<'view', Library['view']>(view) },
+  tables: { display },
 })
 const requestSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('add'), path: z.string().refine(isAbsolute), proof: z.string(), replace: id.optional(),

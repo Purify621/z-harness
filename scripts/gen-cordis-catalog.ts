@@ -268,6 +268,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   sessionPanelActivities: 'client-side Session panel activity registry — packages/client/ui-session-panel/README.md owns the API',
   forgeChanges: 'client-side changes view face for other plugins — docs/subsystems/forge.md#extension-api owns the API',
   documentPreviews: 'client-side document renderer registry — docs/subsystems/sidebar-right.md owns the API',
+  documentThumbnail: 'client-side document cover renderer — packages/client/ui-sidebar-documentpreview/README.md owns the API',
   frameForwarding: 'experimental Desktop service whose package README is its only documentation until it stabilizes — packages/experimental/frame-forwarding/README.md owns the API',
 }
 
@@ -344,6 +345,10 @@ export const EVENT_WALK_EXEMPTIONS: Record<string, string> = {
   'agent/request': 'deprecated compatibility hook — packages/core/agent/README.md documents migration',
   'command/executed': 'client-face local command acknowledgment — packages/client/ui-commands/README.md owns the API',
   'connection/reset': 'client-face transport signal — packages/api/session-controller/README.md owns the API',
+  'conversation/append-files': 'client-side draft insertion — packages/client/ui-conversation/README.md owns the API',
+  'conversation/files-picked': 'client-side draft selection — packages/client/ui-conversation/README.md owns the API',
+  'conversation/files-accepted': 'client-side file submission — packages/client/ui-conversation/README.md owns the API',
+  'sidebar/panel-reselected': 'client-side navigation within the active panel — packages/client/ui-sidebar/README.md owns the API',
   'locale/change': 'client-face locale switch signal — packages/client/locale/README.md owns the API',
   'slash/input-begin-command': 'client-face slash-input protocol — packages/client/ui-input-trigger/README.md owns the API',
   'slash/input-consume-token': 'client-face slash-input protocol — packages/client/ui-input-trigger/README.md owns the API',

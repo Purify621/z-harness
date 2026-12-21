@@ -6,13 +6,14 @@ import { loadPdf } from './pdf/LazyPdfBody.tsx'
 import { loadExcel } from './excel/LazyExcelBody.tsx'
 
 /**
+ * Render a small, static document cover for the library.
  * @param file - authorized file name and bytes.
  * @param kind - the input format after any Office conversion.
  * @param limits - workbook parser limits.
  * @param signal - lifetime of the visible card.
  * @returns bounded PNG preview without a live document or Worker.
  */
-export async function thumbnail(file: DocumentBytes, kind: 'sheet' | 'pdf', limits: ExcelLimits, signal: AbortSignal) {
+export async function thumbnail(file: DocumentBytes, kind: 'sheet' | 'pdf', limits: ExcelLimits, signal: AbortSignal): Promise<string> {
   const canvas = document.createElement('canvas')
   if (kind === 'sheet') {
     const { parseExcel } = await loadExcel()

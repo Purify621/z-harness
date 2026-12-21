@@ -462,7 +462,7 @@ export interface AppCastClientConfig {
 
 ## `@deepseek-ai/dsh-attachment-local`
 
-- `source`: [`packages/attachment/attachment-local/src/index.ts:70`](../packages/attachment/attachment-local/src/index.ts)
+- `source`: [`packages/attachment/attachment-local/src/index.ts:71`](../packages/attachment/attachment-local/src/index.ts)
 
 ```ts config-catalog
 /** Local attachment backend configuration. */
@@ -739,6 +739,23 @@ export interface AccountNotificationsConfig {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-account-notifications -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-ui-capabilities -->
+<a id="deepseek-aidsh-client-ui-capabilities"></a>
+
+## `@deepseek-ai/dsh-client-ui-capabilities`
+
+- `inject`: `webServer` · `skills`
+- `source`: [`packages/client/ui-capabilities/src/index.ts:24`](../packages/client/ui-capabilities/src/index.ts)
+
+```ts config-catalog
+/** Optional cordis.yml configuration; profile defaults to the booted one. */
+export interface Config {
+  /** Profile whose patch layer holds the MCP rows; defaults to argv or `web`. */
+  profile?: string
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-capabilities -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-ui-context-menu -->
 <a id="deepseek-aidsh-client-ui-context-menu"></a>
 
@@ -758,6 +775,37 @@ export interface ContextMenuConfig {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-context-menu -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-ui-material-library -->
+<a id="deepseek-aidsh-client-ui-material-library"></a>
+
+## `@deepseek-ai/dsh-client-ui-material-library`
+
+- `inject`: `connection` · `sessionQuery` · `storageDomain` · `fs` · `attachments` · `desktopFiles` · `sessions` · `officeKit`
+- `source`: [`packages/client/ui-material-library/src/index.ts:22`](../packages/client/ui-material-library/src/index.ts)
+
+```ts config-catalog
+/** Local storage and transfer limits. */
+export interface Config {
+  /** Absolute directory for the current account's stored copies. */
+  root: string
+  /** Maximum bytes in one upload, read or converted PDF. */
+  maxBytes: number
+  /** Optional previous attachment directory for migrating records from this account's history. */
+  legacyAttachments?: string
+  /** Milliseconds between checks of the original file during preview. */
+  checkIntervalMs: number
+  /** Maximum concurrent file checks in a status request. */
+  checkConcurrency: number
+  /** Maximum concurrent thumbnail renders per library client. */
+  thumbnailConcurrency: number
+  /** Maximum number of thumbnail entries retained per library client. */
+  thumbnailCacheSize: number
+  /** Byte limit for the selected files and the resulting ZIP including headers. */
+  maxArchiveBytes: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-material-library -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-ui-office-frame-forwarding -->
 <a id="deepseek-aidsh-client-ui-office-frame-forwarding"></a>
@@ -6622,6 +6670,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-ui-approval` | — | [`packages/client/ui-approval/src/index.ts`](../packages/client/ui-approval/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-attachment` | — | [`packages/client/ui-attachment/src/index.ts`](../packages/client/ui-attachment/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-brand-official` | — | [`packages/client/ui-brand-official/src/index.ts`](../packages/client/ui-brand-official/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-brand-zharness` | — | [`packages/client/ui-brand-zharness/src/index.ts`](../packages/client/ui-brand-zharness/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-chat` | — | [`packages/client/ui-chat/src/index.ts`](../packages/client/ui-chat/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-commands` | — | [`packages/client/ui-commands/src/index.ts`](../packages/client/ui-commands/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-connector-account` | — | [`packages/client/ui-connector-account/src/index.ts`](../packages/client/ui-connector-account/src/index.ts) |
@@ -6639,6 +6688,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-ui-file-actions` | — | [`packages/client/ui-file-actions/src/index.ts`](../packages/client/ui-file-actions/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-file-drag` | — | [`packages/client/ui-file-drag/src/index.ts`](../packages/client/ui-file-drag/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-goal` | — | [`packages/client/ui-goal/src/index.ts`](../packages/client/ui-goal/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-home-prompts` | — | [`packages/client/ui-home-prompts/src/index.ts`](../packages/client/ui-home-prompts/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-im-connector` | `imConnector` | [`packages/experimental/client-ui-im-connector/src/index.ts`](../packages/experimental/client-ui-im-connector/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-input-trigger` | — | [`packages/client/ui-input-trigger/src/index.ts`](../packages/client/ui-input-trigger/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-jobs` | — | [`packages/client/ui-jobs/src/index.ts`](../packages/client/ui-jobs/src/index.ts) |

@@ -45,9 +45,11 @@
     "bundle": "tsdown"
   },
   "peerDependencies": {
+    "@deepseek-ai/dsh-attachment-local": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-attachment-local": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-client-locale": "workspace:*",
     "@deepseek-ai/dsh-client-ui-conversation": "workspace:*",
@@ -89,7 +91,6 @@
   "dependencies": {
     "@deepseek-ai/dsh-storage-domain": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
-    "zod": "4.6.6",
-    "@deepseek-ai/dsh-attachment-local": "workspace:*"
+    "zod": "4.6.6"
   }
 }
