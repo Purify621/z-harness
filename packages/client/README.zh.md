@@ -64,6 +64,7 @@ kind: "package-group"
 | [`ui-workflow-run/`](ui-workflow-run/README.zh.md) | 把持久工作流运行回放为嵌套对话折叠项 | — |
 | [`ui-goal/`](ui-goal/README.zh.md) | 展示与管理当前目标 | — |
 | [`ui-home-prompts/`](ui-home-prompts/README.zh.md) | 在智界首页预览和填入任务示例 | — |
+| [`ui-material-library/`](ui-material-library/README.zh.md) | 按账号管理本机文件引用、对话附件和正式交付成果 | — |
 | [`ui-trajectory/`](ui-trajectory/README.zh.md) | 提供 agent（智能体）活动的其他视图 | — |
 | [`ui-commands/`](ui-commands/README.zh.md) | 提供会话感知的命令发现与分发 | — |
 | [`ui-input-trigger/`](ui-input-trigger/README.zh.md) | 协调内联命令与引用建议 | — |

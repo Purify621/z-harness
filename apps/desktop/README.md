@@ -8,6 +8,8 @@ English | [中文](README.zh.md)
 
 ## Summary
 
+The desktop shell signs user-selected paths for [Library](../../packages/client/ui-material-library/README.md) references. The private key lives in the current main process. Restarting invalidates outstanding grants.
+
 Desktop runs the Harness workspace in a native application. This reference covers application behavior, development and integration; the packaging, Windows signing and publication guides own build and release operations.
 
 ## Table of Contents

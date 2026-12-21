@@ -238,7 +238,10 @@ describe('sidebar global panels', () => {
     const navigation = await view.findByRole('navigation', { name: 'Global panels' })
     const alpha = within(navigation).getByRole('button', { name: 'Alpha panel' })
     const beta = within(navigation).getByRole('button', { name: 'Beta panel' })
+    const reselected = vi.fn()
+    runtime.ctx.on('sidebar/panel-reselected', reselected)
     fireEvent.click(alpha)
+    expect(reselected).not.toHaveBeenCalled()
     expect(layout.selectPanel).toHaveBeenLastCalledWith(ALPHA)
     expect(runtime.panelInfo.getSnapshot()).toEqual({ activePanelId: ALPHA })
     expect(alpha.getAttribute('aria-current')).toBe('page')
@@ -248,6 +251,7 @@ describe('sidebar global panels', () => {
     expect(view.queryByRole('heading', { name: 'Beta content' })).toBeNull()
 
     fireEvent.click(alpha)
+    expect(reselected).toHaveBeenCalledExactlyOnceWith(ALPHA)
     expect(layout.selectPanel).toHaveBeenLastCalledWith(ALPHA)
     expect(alpha.getAttribute('aria-current')).toBe('page')
     expect(view.getByRole('heading', { name: 'Alpha content' })).toBeTruthy()

@@ -1,3 +1,5 @@
+import { thumbnail } from './thumbnail.ts'
+import { registerReaders } from './Readers.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 /**
  * Browser half: register `text` as a right-Sidebar tab type.
@@ -61,6 +63,8 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     /** File-extension renderer registrations, independent from their keyed document bodies. */
     documentPreviews: DocumentPreviewRegistry
+    /** Generate a small PNG from authorized workbook or PDF bytes. */
+    documentThumbnail: (file: DocumentBytes, kind: 'sheet' | 'pdf', signal: AbortSignal) => Promise<string>
   }
 }
 
@@ -142,7 +146,11 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   registerImage(ctx)
   registerPdf(ctx)
   registerOffice(ctx, config.office.get() ?? OFFICE_DEFAULTS)
-  registerExcel(ctx, config.excel.get() ?? EXCEL_DEFAULTS)
+  const limits = config.excel.get() ?? EXCEL_DEFAULTS
+  const rasterize: ClientContext['documentThumbnail'] = (file, kind, signal) => thumbnail(file, kind, limits, signal)
+  ctx.effect(() => ctx.reflect.provide('documentThumbnail', rasterize))
+  registerExcel(ctx, limits)
+  registerReaders(ctx, limits)
   registerCode(ctx)
   registerSource(ctx, config.newFilePreview)
   const summaryId = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/compaction'
@@ -160,3 +168,24 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
 }
 
 export type { OfficeBodyProps } from './office/OfficeBody.tsx'
+
+/** Authorized binary contents borrowed for a single reader mount. */
+export interface DocumentBytes {
+  name: string
+  data: Uint8Array<ArrayBuffer>
+}
+
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+  interface SlotFactoryMap {
+    /** Read-only workbook with the configured parser limits. */
+    'document.sheet': { scope: 'root'; props: DocumentBytes; locale: 'sidebarExcel'; inject: { limits: import('../types.ts').ExcelLimits } }
+    /** Static HTML without scripts, network requests or workspace dependencies. */
+    'document.html': { scope: 'root'; props: DocumentBytes; locale: 'documentHtml' }
+    /** PDF pages with mount-local zoom and page state. */
+    'document.pdf': { scope: 'root'; props: DocumentBytes; locale: 'sidebarPdf' }
+    /** Static images without workspace path resolution. */
+    'document.image': { scope: 'root'; props: DocumentBytes; locale: 'sidebarImage' }
+    /** Complete Markdown text without a workspace resolver. */
+    'document.markdown': { scope: 'root'; props: { text: string }; locale: 'documentMarkdown' }
+  }
+}

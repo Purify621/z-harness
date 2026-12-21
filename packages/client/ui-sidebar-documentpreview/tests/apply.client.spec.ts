@@ -59,7 +59,11 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   ctx.provide('configForms', unservedConfigForms())
   const tabs = new SidebarRightTabRegistry(ctx)
   const registered: Recorded[] = []
+  const factories: string[] = []
   const slots = {
+    registerFactory: vi.fn(({ name }: { name: string }) => {
+      factories.push(name)
+    }),
     inject: vi.fn((_name: string, register: () => () => void) => register()),
     register: vi.fn((options: Omit<Recorded, 'component'>, component: unknown) => {
       const entry: Recorded = { ...options, component }
@@ -85,7 +89,7 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   const fiber = ctx.plugin({ inject: [...inject], apply }, syncedConfig<DocumentPreviewConfig>(values))
   onTestFinished(async () => { await fiber.dispose() })
   await fiber.await()
-  return { ctx, tabs, registered, dictionaries, fiber, read, readBytes }
+  return { ctx, tabs, registered, dictionaries, fiber, read, readBytes, factories }
 }
 
 describe('ui-sidebar-documentpreview apply', () => {
@@ -158,8 +162,11 @@ describe('ui-sidebar-documentpreview apply', () => {
   })
 
   it('takes every registration back when the plugin is disposed', async () => {
-    const { tabs, registered, dictionaries, fiber } = await boot()
+    const { ctx, tabs, registered, dictionaries, fiber, factories } = await boot()
+    expect(typeof ctx.get('documentThumbnail')).toBe('function')
+    expect([...factories].sort()).toEqual(['document.html', 'document.image', 'document.markdown', 'document.pdf', 'document.sheet'])
     await fiber.dispose()
+    expect(ctx.get('documentThumbnail')).toBeUndefined()
     expect(tabs.get(TEXTPREVIEW_KIND)).toBeUndefined()
     expect(tabs.get('compaction-summary')).toBeUndefined()
     expect(registered).toEqual([])

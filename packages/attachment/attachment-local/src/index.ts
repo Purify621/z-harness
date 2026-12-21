@@ -1,5 +1,6 @@
 /** Local durable attachment backend rooted below `DSH_HOME`. @module @deepseek-ai/dsh-attachment-local */
 
+import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -312,6 +313,33 @@ export class LocalAttachmentStore extends AttachmentStore {
     return operation.wait(signal)
   }
 
+}
+
+/**
+ * Import a verified attachment referenced in the account's existing history.
+ * @param from - previous versioned root.
+ * @param to - private versioned root.
+ * @param ref - reference from the account catalogue or committed log, never supplied by a download request.
+ * @param signal - owner lifetime.
+ * @returns once an existing private object is found or the verified object is published.
+ */
+export async function importLocalAttachment(
+  from: string, to: string, ref: FileAttachmentRef | ImageAttachmentRef, signal: AbortSignal,
+): Promise<void> {
+  signal.throwIfAborted()
+  const target = 'mediaType' in ref ? normalizedImagePath(to, ref) : storedFilePath(to, ref)
+  const existing = await lstat(target).catch((error: unknown) => {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined
+    throw error
+  })
+  if (existing) return
+  if ('mediaType' in ref) {
+    const image = await readImageFile(from, ref, signal)
+    signal.throwIfAborted()
+    await commitPreparedImageFile(to, image)
+    return
+  }
+  await saveFileStreamVerbatim(to, { name: ref.name, data: readFileStreamVerbatim(from, ref, signal), signal })
 }
 
 export default LocalAttachmentStore

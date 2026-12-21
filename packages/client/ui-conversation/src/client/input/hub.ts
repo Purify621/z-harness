@@ -174,6 +174,7 @@ export class InputHub implements SessionInputResolver {
           ...typeof agentPreset === 'string' ? { agentPreset } : {},
         })
       },
+      acceptedFiles: (refs, attachments) => { this.rootCtx.emit('conversation/files-accepted', session.sessionId, refs, attachments) },
       messageSubmitted: (submission) => { reportMessageSubmission(this.rootCtx, submission) },
       inputTriggers: () => this.controller(actx),
       popup: () => this.popup(actx),

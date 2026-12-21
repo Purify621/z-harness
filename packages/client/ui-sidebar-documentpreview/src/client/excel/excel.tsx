@@ -9,6 +9,8 @@ import type { LoadedExcelBodyProps } from './LazyExcelBody.tsx'
 import { parseExcel } from './parse.ts'
 import css from './ExcelBody.module.css'
 
+export { parseExcel }
+
 type State = { data: Uint8Array<ArrayBuffer>; format: ExcelFormat } & ({ value: ExcelPreview } | { error: string })
 const scopedStyles = `@scope ([data-excel-preview]) { ${fortuneCss} }`
 

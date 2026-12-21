@@ -50,6 +50,8 @@ export interface SessionInputDeps {
   submissionState?: () => MessageSubmissionState
   /** Notify one ordinary message attempt before reference serialization. */
   messageSubmitted?: (submission: MessageSubmission) => void
+  /** File references that survived serialization and Host acceptance. */
+  acceptedFiles?: (refs: readonly string[], attachments: readonly DraftAttachmentId[]) => void
   /** Enter adjudication face resolver; absent/undefined answer = every '/' line falls to the default sink. */
   inputTriggers?: (() => InputTriggerController | undefined) | undefined
   /** PopupSelect shell face resolver (dismissal on submit lock / escape). */
@@ -891,6 +893,10 @@ export class SessionInputShell implements SessionInput {
       this.attachmentIds = this.attachmentIds.filter(id => !sent.has(id))
     }
     this.dispatchRun(({ type: 'sink-settled', attempt, ok: accepted, outcome }))
+    if (accepted && this.deps.acceptedFiles) {
+      const files = attempt.occurrences.filter(item => item.source === 'reference' && item.appearance === 'file' && !item.invalid)
+      this.deps.acceptedFiles(files.map(item => item.ref), attempt.attachmentIds)
+    }
   }
 
   /** Settle a send that ended without a Host outcome; the draft stays for correction. */

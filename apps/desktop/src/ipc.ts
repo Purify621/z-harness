@@ -33,6 +33,7 @@ export const DESKTOP_IPC = {
   fileDragStart: 'dsh-desktop:file-drag-start',
   fileDragRelease: 'dsh-desktop:file-drag-release',
   deviceInfo: 'dsh-desktop:device-info',
+  materialGrant: 'dsh-desktop:material-grant',
   productUser: 'dsh-desktop:product-user',
   productSignOut: 'dsh-desktop:product-sign-out',
   cosPageShow: 'dsh-desktop:cos-page-show',

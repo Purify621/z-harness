@@ -31,6 +31,7 @@
     "tests/remote-connection-fixture.ts",
     "tests/home-whale.e2e.ts",
     "tests/home-prompts.e2e.ts",
+    "tests/material-library.e2e.ts",
     "tests/sidebar-drawer.e2e.ts",
     "tests/sidebar-fullscreen.e2e.ts",
     "tests/session-panel-layout.e2e.ts",

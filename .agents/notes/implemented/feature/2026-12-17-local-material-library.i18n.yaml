@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-17-local-material-library.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-17-local-material-library.md
+/agent-note-local-library-ownership:
+  en: bb491ac50c04147b
+  zh: bdf58471b677fc99
+/agent-note-local-library-ownership/problem:
+  en: 60664eb5cd9011a1
+  zh: 244234cac9eb7afe
+/agent-note-local-library-ownership/decision:
+  en: 0732e602fd1d3da0
+  zh: 6d5df9e9a270abf2
+/agent-note-local-library-ownership/alternatives-considered:
+  en: 8318468a31e8c0bc
+  zh: c15a9d8a9c620074
+/agent-note-local-library-ownership/consequences:
+  en: eb978a41f4e02d81
+  zh: 686b07d4e3ab2850

@@ -1,0 +1,82 @@
+/** Virtual rows and background reference checks share the visible key range. */
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import { checkBatch, type Library, type MaterialId, type FileStatus } from '../protocol.ts'
+import { inspectBatch } from './requests.ts'
+
+/**
+ * @param ids - filtered keys in display order, including offscreen matches.
+ * @param grid - group cards by the column count supplied by the stylesheet.
+ * @param picker - the composer uses shorter list rows.
+ * @returns the scroll owner and measured groups of items.
+ */
+export function useVisibleRows(ids: MaterialId[], grid: boolean, picker: boolean) {
+  const list = useRef<HTMLDivElement>(null)
+  const [columns, setColumns] = useState(1)
+  const width = grid ? columns : 1
+  const getItemKey = useCallback((index: number) => String(width) + ':' + String(ids[index * width] ?? index), [ids, width])
+  const virtual = useVirtualizer({
+    count: Math.ceil(ids.length / width), getScrollElement: () => list.current,
+    estimateSize: () => {
+      if (grid) return 240
+      return picker ? 63 : 74
+    }, getItemKey, overscan: 4,
+  })
+  useEffect(() => {
+    const node = list.current
+    if (!node) return
+    // The virtualizer observes each row. Clearing its measurements on a height-only
+    // resize loses sizes for mounted rows whose own dimensions never changed.
+    if (!grid) return
+    const update = () => {
+      setColumns(Number(getComputedStyle(node).getPropertyValue('--library-columns')) || 1)
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(node)
+    return () => { observer.disconnect() }
+  }, [grid])
+  return { list, virtual, width }
+}
+
+/**
+ * @param rows - unchanged snapshot identity for the lifetime of a scan.
+ * @param list - mounted cards take priority after every scroll.
+ * @param publish - merge a group of observations into the active browser.
+ */
+export function useReferenceChecks(rows: Library['rows'] | undefined, list: RefObject<HTMLDivElement | null>,
+  publish: (changes: Map<MaterialId, FileStatus>) => void) {
+  useEffect(() => {
+    if (!rows) return
+    const pending = new Set(rows.filter(file => file.path).map(file => file.id))
+    const controller = new AbortController()
+    const { signal } = controller
+    const scan = async () => {
+      let changes = new Map<MaterialId, FileStatus>()
+      let last = -Infinity
+      while (pending.size) {
+        const keys: MaterialId[] = []
+        for (const el of list.current?.querySelectorAll<HTMLElement>('[data-material]') ?? []) {
+          const key = el.dataset.material as MaterialId
+          if (pending.delete(key)) keys.push(key)
+          if (keys.length === checkBatch) break
+        }
+        for (const key of pending) {
+          if (keys.length === checkBatch) break
+          pending.delete(key)
+          keys.push(key)
+        }
+        const result = await inspectBatch(keys, signal).catch((): Record<string, FileStatus> => ({}))
+        if (signal.aborted) return
+        for (const key of keys) changes.set(key, result[key] ?? { state: 'error' })
+        if (!pending.size || performance.now() - last >= 150) {
+          publish(changes)
+          changes = new Map()
+          last = performance.now()
+        }
+      }
+    }
+    void scan()
+    return () => { controller.abort() }
+  }, [rows, list, publish])
+}

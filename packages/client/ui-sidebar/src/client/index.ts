@@ -37,6 +37,17 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * A sidebar entry selected its already active main panel.
+     * @mode emit
+     * @param id - active panel whose nested view can return to its root.
+     */
+    'sidebar/panel-reselected'(id: MainPanelId): void
+  }
+}
+
 /** Dictionary namespace owned by this plugin. */
 const NS = 'sidebar'
 
@@ -58,7 +69,7 @@ function autofoldPanels(ctx: ClientContext): ObservableSnapshot<readonly string[
   return {
     getSnapshot: () => {
       const next = ctx.slots.entriesOfSlot('sidebar.autofold').flatMap(entry =>
-        entry.options.id === undefined ? [] : [String(entry.options.id)])
+        entry.options.id === undefined ? [] : [entry.options.id])
       if (cached.length === next.length && cached.every((id, index) => id === next[index])) return cached
       cached = next
       return cached
@@ -100,7 +111,11 @@ export function apply(ctx: ClientContext): void {
     // (current Session Workspace, then recent Workspace).
     startSession: (workspaceId) => { workspaceNavigation.startSession(workspaceId) },
     toggleSidebar: () => { ctx.layout.toggleSidebar() },
-    selectPanel: (id) => { ctx.layout.selectPanel(id) },
+    selectPanel: (id) => {
+      const active = ctx.layout.panelInfo.getSnapshot().activePanelId
+      ctx.layout.selectPanel(id)
+      if (id === active) ctx.emit('sidebar/panel-reselected', id)
+    },
     setPinned: panelPins.setPinned,
     trackEntryClick: (attributes) => { ctx.get('productAnalytics')?.track('sidebar_menu_click', attributes) },
     hooks: { panels, shortcuts: ctx.shortcuts.catalog, entryPins: panelPins.unpinned, entryActions, autofoldPanels: autofoldPanels(ctx) },

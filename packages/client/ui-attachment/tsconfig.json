@@ -42,6 +42,9 @@
       "path": "../ui-file-drag"
     },
     {
+      "path": "../ui-layout"
+    },
+    {
       "path": "../../util/file-drag"
     },
     {

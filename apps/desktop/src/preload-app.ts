@@ -119,6 +119,7 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
   // File without one (pasted bytes) answers '' and uploads as before.
   contextBridge.exposeInMainWorld('__DSH_HOST_PATHS__', {
     pathFor: (file: File) => webUtils.getPathForFile(file),
+    grant: (file: File) => ipcRenderer.invoke(DESKTOP_IPC.materialGrant, webUtils.getPathForFile(file)) as Promise<string>,
   })
   contextBridge.exposeInMainWorld('dshProductUser', {
     read: () => ipcRenderer.invoke(DESKTOP_IPC.productUser) as Promise<unknown>,

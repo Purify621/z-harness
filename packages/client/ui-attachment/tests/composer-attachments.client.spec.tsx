@@ -7,6 +7,7 @@ import type {
   ComposerAttachment, ComposerAttachmentsOwnerProps, ComposerAttachmentsProps,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { ComposerAttachments } from '../src/client/ComposerAttachments.tsx'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class {
@@ -91,6 +92,7 @@ function props(overrides: Partial<ComposerAttachmentsOwnerProps> = {}): Paramete
     ...overrides,
     readFileDrag: () => undefined,
     useDocumentPortal: () => Portal,
+    usePanelInfo: select => select({ activePanelId: null }),
   }
 }
 
@@ -228,6 +230,51 @@ describe('ComposerAttachments', () => {
       },
     })
     expect(onAddFiles).toHaveBeenLastCalledWith([note], new Set())
+  })
+
+  it('leaves file drops to the active panel and resets a drag across navigation', () => {
+    const onAddFiles = vi.fn()
+    const initial = props({ onAddFiles })
+    const dataTransfer = { types: ['Files'], files: [attachment('panel').file], items: [], dropEffect: 'copy' }
+    const view = render(<ComposerAttachments {...initial} />)
+    fireEvent.dragEnter(document.body, { dataTransfer })
+    expect(view.getByRole('status')).toBeTruthy()
+    view.rerender(<ComposerAttachments {...initial} usePanelInfo={select => select({
+      activePanelId: 'plugins' as MainPanelId,
+    })} />)
+    expect(view.queryByRole('status')).toBeNull()
+    fireEvent.dragEnter(document.body, { dataTransfer })
+    fireEvent.dragOver(document.body, { dataTransfer })
+    expect(dataTransfer.dropEffect).toBe('none')
+    expect(fireEvent.drop(document.body, { dataTransfer })).toBe(false)
+    expect(view.queryByRole('status')).toBeNull()
+    expect(onAddFiles).not.toHaveBeenCalled()
+    view.rerender(<ComposerAttachments {...initial} />)
+    expect(view.queryByRole('status')).toBeNull()
+    fireEvent.dragEnter(document.body, { dataTransfer })
+    expect(view.getByRole('status')).toBeTruthy()
+    fireEvent.drop(document.body, { dataTransfer })
+    expect(onAddFiles).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears the invitation on a locally consumed drop, Escape or focus loss', () => {
+    const onAddFiles = vi.fn()
+    const view = render(<>
+      <ComposerAttachments {...props({ onAddFiles })} />
+      <div data-testid="local" onDrop={(event) => { event.preventDefault(); event.stopPropagation() }} />
+    </>)
+    const dataTransfer = { types: ['Files'], files: [attachment('local').file], items: [] }
+    for (const cancel of [
+      () => fireEvent.drop(view.getByTestId('local'), { dataTransfer }),
+      () => fireEvent.keyDown(window, { key: 'Escape' }),
+      () => fireEvent.blur(window),
+    ]) {
+      fireEvent.dragEnter(document.body, { dataTransfer })
+      expect(view.getByRole('status')).toBeTruthy()
+      cancel()
+      expect(view.queryByRole('status')).toBeNull()
+    }
+    expect(onAddFiles).not.toHaveBeenCalled()
   })
 
   it('tracks nested file drags and clears an aborted drag', () => {

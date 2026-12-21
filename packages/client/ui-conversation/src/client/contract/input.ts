@@ -6,6 +6,7 @@
  * Draft text and reference chips live in the shell's Lexical editor; the machine
  * here owns submission state (phase, claim, attempt).
  */
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
@@ -139,6 +140,31 @@ export interface InputTriggerController {
 
 declare module '@deepseek-ai/cordis' {
   interface Events {
+    /**
+     * Desktop files added to the draft as explicit reference chips.
+     * @mode emit
+     * @param sessionId - owning session.
+     * @param files - files paired with the inserted references.
+     */
+    'conversation/files-picked'(sessionId: SessionId, files: readonly { ref: string; file: File }[]): void
+    /**
+     * References in an ordinary prompt accepted by the Host.
+     * @mode emit
+     * @param sessionId - owning session.
+     * @param references - committed file references.
+     * @param attachments - draft attachments accepted in this submission.
+     */
+    'conversation/files-accepted'(sessionId: SessionId, references: readonly string[], attachments: readonly DraftAttachmentId[]): void
+    /**
+     * Append files and path references to an editable conversation.
+     * @mode bail
+     * @param sessionId - retained target.
+     * @param files - browser attachments or explicitly selected absolute paths.
+     * @param inserted - receives the corresponding mention or draft id after the entire batch succeeds.
+     */
+    'conversation/append-files'(sessionId: SessionId, files: readonly (File | string)[],
+      inserted?: (file: File | string, token: string) => void): boolean
+
     /**
      * Claim a command token for the scoped input machine.
      * @param request - command claim and span.

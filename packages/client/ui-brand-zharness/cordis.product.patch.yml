@@ -16,6 +16,12 @@
 - insert:
     - id: ui-capabilities
       name: '@deepseek-ai/dsh-client-ui-capabilities'
+    - id: ui-material-library
+      disabled: !!js "!process.env.DSH_ZJH_USER_ID || process.env.DSH_ZJH_USER_ID === 'signed-out'"
+      name: '@deepseek-ai/dsh-client-ui-material-library'
+      config:
+        root: !!js dshHomePath('users/' + (process.env.DSH_ZJH_USER_ID || 'signed-out') + '/materials')
+        legacyAttachments: !!js dshHomePath('attachments/v1')
     - id: ui-home-prompts
       name: '@deepseek-ai/dsh-client-ui-home-prompts'
 - id: llm-deepseek
@@ -36,6 +42,7 @@
 # One draft admits the same image count the Qwen route can send. Further images stay out of the draft.
 - id: attachment-local
   config:
+    dshHome: !!js dshHomePath('users/' + (process.env.DSH_ZJH_USER_ID || 'signed-out'))
     maxImagesPerMessage: 8
 - insert:
     - id: llm-pi-ai-qwen

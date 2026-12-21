@@ -1,3 +1,4 @@
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   ComposerAttachment, ComposerAttachmentsProps, ComposerImageAttachment,
@@ -28,7 +29,7 @@ export interface ComposerAttachmentsInjected {
 /** The owner share and locale seat the attachment rail reads from its slot props. */
 type ComposerAttachmentsInput = Pick<ComposerAttachmentsProps,
   | 'attachments' | 'canAcceptDrop' | 'onAddFiles' | 'onRemoveAttachment' | 'uploads' | 'onRetryFile'
-  | 'uploadFailureText' | 'dropLimits' | 't' | 'useDocumentPortal'>
+  | 'uploadFailureText' | 'dropLimits' | 't' | 'useDocumentPortal' | 'usePanelInfo'>
 
 /** One rail item: the pending-file card, or the image thumbnail with its progress and removal. */
 function ComposerRailCard({ attachment, uploads, t, uploadFailureText, onRemove, onRetry, onOpenPreview }: {
@@ -132,9 +133,10 @@ function ComposerRailCard({ attachment, uploads, t, uploadFailureText, onRemove,
 /** Draft image previews, pending-file cards, drop target, and original-image preview. */
 export function ComposerAttachments({
   attachments, canAcceptDrop, onAddFiles, onRemoveAttachment, uploads, onRetryFile, uploadFailureText, dropLimits, t, readFileDrag,
-  useDocumentPortal,
+  useDocumentPortal, usePanelInfo,
 }: ComposerAttachmentsInput & InjectFace<ComposerAttachmentsInjected>) {
   const Portal = useDocumentPortal()
+  const panelOpen = usePanelInfo(info => info.activePanelId !== null)
   const [preview, setPreview] = useState<ComposerImageAttachment | null>(null)
   const [dragActive, setDragActive] = useState(false)
   const dragDepth = useRef(0)
@@ -144,8 +146,12 @@ export function ComposerAttachments({
   }, [attachments, preview])
 
   useEffect(() => {
-    return installDocumentDropEvents(canAcceptDrop, onAddFiles, dragDepth, setDragActive, readFileDrag)
-  }, [canAcceptDrop, onAddFiles, readFileDrag])
+    if (panelOpen) {
+      dragDepth.current = 0
+      setDragActive(false)
+    }
+    return installDocumentDropEvents(panelOpen, canAcceptDrop, onAddFiles, dragDepth, setDragActive, readFileDrag)
+  }, [panelOpen, canAcceptDrop, onAddFiles, readFileDrag])
 
   const railItems = useMemo<ComposerRailItem[]>(() => attachments.map(attachment => ({
     id: attachment.id,
@@ -165,7 +171,7 @@ export function ComposerAttachments({
 
   return (
     <>
-      {dragActive && (
+      {!panelOpen && dragActive && (
         <DropOverlay
           Portal={Portal}
           disabled={!canAcceptDrop}

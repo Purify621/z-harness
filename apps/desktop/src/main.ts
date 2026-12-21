@@ -1,5 +1,6 @@
 /** Electron shell: desktop project ownership, custom protocol, windows, and lifecycle. */
 
+import { generateKeyPairSync, sign } from 'node:crypto'
 import { installFileActions } from './file-actions.ts'
 import { configurationFailure, channelSaveFailure, configurationMessage } from './update-configuration.ts'
 import type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-ai/dsh-client-ui-settings-general/types'
@@ -421,6 +422,7 @@ async function main(): Promise<void> {
     for (const failure of result.failures) console.warn(`desktop login shell: ${failure.shell} failed (${failure.reason})`)
     return result.environment
   })
+  const grants = generateKeyPairSync('ed25519')
   let hostEnvironment: NodeJS.ProcessEnv = process.env
   // Login assigns this after the closure below is created, and the host reads it when it starts.
   // eslint-disable-next-line prefer-const -- one assignment, after the closure that reads it
@@ -430,6 +432,7 @@ async function main(): Promise<void> {
     hostEnvironment = {
       ...shell,
       DSH_HOME: process.env.DSH_HOME,
+      DSH_MATERIAL_PUBLIC_KEY: grants.publicKey.export({ format: 'pem', type: 'spki' }).toString(),
       ...(cosUserId === undefined ? {} : { [SESSION_USER_ENV]: cosUserId }),
     }
     installLoopbackProxyBypass(hostEnvironment)
@@ -1066,6 +1069,10 @@ async function main(): Promise<void> {
   ipcMain.handle(DESKTOP_IPC.deviceInfo, (event) => {
     assertProductSender(event)
     return readDeviceInfo()
+  })
+  ipcMain.handle(DESKTOP_IPC.materialGrant, (event, path: string) => {
+    assertProductSender(event)
+    return sign(null, Buffer.from(path), grants.privateKey).toString('base64')
   })
   ipcMain.handle(DESKTOP_IPC.productUser, async (event) => {
     assertProductSender(event)

@@ -300,6 +300,41 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
   })
 
   const inputHub = new InputHub(ctx, t)
+  ctx.on('conversation/append-files', (id, items, inserted) => {
+    const binding = sessions.binding(id)
+    if (!binding || binding.session.getSnapshot().subagent !== null) return false
+    const shell = inputHub.shellFor(binding)
+    if (!shell.canInsertReferences()) return false
+    const references: ReferenceInsert[] = []
+    const tokens = new Map<File | string, string>()
+    const files: File[] = []
+    for (const item of items) {
+      if (typeof item !== 'string') {
+        files.push(item)
+        continue
+      }
+      const ref = formatFileMention({ path: item, kind: 'file' }, false)
+      if (!ref) return false
+      tokens.set(item, ref)
+      references.push({ source: 'reference', ref, label: workspaceTitleOf(item), appearance: 'file', clipboardText: ref })
+    }
+    const conversation = concreteConversation(ctx)
+    const current = conversation.resolveDraftAttachments(shell.snapshot.attachmentIds)
+    const limits = binding.session.projections.faceOf('imageLimits').getSnapshot() as import('@deepseek-ai/dsh-attachment').ImageAttachmentLimits | undefined
+    const images = [...current.map(item => item.file), ...files].filter(file => isImageMediaType(file.type))
+    if (limits && (images.length > limits.maxImagesPerMessage || images.some(image => image.size > limits.maxImageBytes)
+      || images.reduce((total, file) => total + file.size, 0) > limits.maxMessageImageBytes)) return false
+    const drafts = conversation.createDrafts(id, files, true)
+    if (shell.addFiles(references, drafts.map(draft => draft.id))) {
+      if (inserted) {
+        for (const draft of drafts) tokens.set(draft.file, draft.id)
+        for (const [file, token] of tokens) inserted(file, token)
+      }
+      return true
+    }
+    conversation.releaseDraftAttachments(drafts)
+    return false
+  })
   const composerBlocks = new ComposerBlockRegistry()
 
   ctx.inject(['commandUi'], (scope) => {
@@ -514,6 +549,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
           if (phase === 'adjudicating' || phase === 'submitting' || phase === 'sending') {
             return t('attachment.dropBlocked')
           }
+          const picked: { ref: string; file: File }[] = []
           const uploads: File[] = []
           const references: ReferenceInsert[] = []
           for (const file of files) {
@@ -529,6 +565,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
             // A completed directory chip needs closed quotes; the directory grammar keeps them open for drill.
             const mention = formatFileMention({ path: directory ? `${path}/` : path, kind: 'file' }, false)
             if (mention === undefined) return t('attachment.pathUnsupported')
+            if (!directory) picked.push({ ref: mention, file })
             const label = workspaceTitleOf(path) || file.name
             references.push({
               source: 'reference', ref: mention, label: directory ? `${label}/` : label,
@@ -543,6 +580,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
               conversation.releaseDraftAttachments(drafts)
               return t('attachment.dropBlocked')
             }
+            if (picked.length) ctx.emit('conversation/files-picked', sessionId, picked)
             return null
           } catch (error: unknown) {
             if (error instanceof UnsupportedImageMediaTypeError) return t('image.unsupportedType')

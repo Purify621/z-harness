@@ -36,6 +36,16 @@ export function MarkdownBody({ content, resourceAddress, useResource, t }: Markd
   const pathImages = useMemo<MarkdownPathImages>(() => ({
     resolve: value => markdownImageUrl(document.baseURI, absolutePath, value),
   }), [absolutePath])
+  return <MarkdownPreview content={content} pathImages={pathImages} t={t} />
+}
+
+/**
+ * @param props - text and optional workspace image resolver.
+ * @returns formatted Markdown with the shared code controls.
+ */
+export function MarkdownPreview({ content, pathImages, t }: Pick<MarkdownBodyProps, 'content' | 't'> & {
+  pathImages?: MarkdownPathImages
+}): ReactNode {
   const copyLabel = t('code.copy')
   const copiedLabel = t('code.copied')
   const footnotes = t('footnotes')
@@ -51,7 +61,7 @@ export function MarkdownBody({ content, resourceAddress, useResource, t }: Markd
   return (
     <div className={css.document} data-document-markdown>
       {split === undefined ? null : <FrontmatterBox source={split.source} />}
-      <MarkdownText text={split?.body ?? text} streaming={!content.eof} labels={labels} pathImages={pathImages} />
+      <MarkdownText text={split?.body ?? text} streaming={!content.eof} labels={labels} {...(pathImages ? { pathImages } : {})} />
     </div>
   )
 }

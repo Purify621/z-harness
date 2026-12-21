@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import sharp from 'sharp'
 import LocalAttachmentStore, {
+  importLocalAttachment,
   DEFAULT_NORMALIZED_IMAGE_MAX_BYTES,
   DEFAULT_NORMALIZED_IMAGE_MAX_DIMENSION,
   DEFAULT_NORMALIZED_IMAGE_MAX_PIXELS,
@@ -20,6 +21,30 @@ import LocalAttachmentStore, {
 } from '../src/index.ts'
 
 describe('local attachment service', () => {
+  it('copies only authorized historical objects into a private home, including normalized images', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'library-migration-'))
+    try {
+      const shared = new LocalAttachmentStore(new Context(), { dshHome: home })
+      const account = new LocalAttachmentStore(new Context(), { dshHome: join(home, 'users', 'a') })
+      const second = new LocalAttachmentStore(new Context(), { dshHome: join(home, 'users', 'b') })
+      const included = await shared.saveFile({ name: 'included.txt', data: Buffer.from('included') })
+      const excluded = await shared.saveFile({ name: 'excluded.txt', data: Buffer.from('excluded') })
+      const image = await shared.saveImage({ mediaType: 'image/png',
+        data: await sharp({ create: { width: 8, height: 8, channels: 3, background: 'white' } }).png().toBuffer() })
+      for (const ref of [image, included, included]) {
+        await importLocalAttachment(shared.root, account.root, ref, new AbortController().signal)
+      }
+      expect(await readFile(account.fileHostPath(included), 'utf8')).toBe('included')
+      expect((await account.readImage(image)).ref.attachmentId).toBe(image.attachmentId)
+      expect(existsSync(account.fileHostPath(excluded))).toBe(false)
+      expect(existsSync(second.fileHostPath(included))).toBe(false)
+      expect(existsSync(second.imageHostPath(image))).toBe(false)
+      expect(existsSync(shared.fileHostPath(included))).toBe(true)
+    } finally {
+      await rm(home, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+
   it('resolves every omitted admission limit explicitly', () => {
     const service = new LocalAttachmentStore(new Context(), {})
     expect(DEFAULT_MAX_IMAGE_BYTES).toBe(50 * 1024 * 1024)

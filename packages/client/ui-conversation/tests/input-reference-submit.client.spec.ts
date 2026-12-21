@@ -4,6 +4,7 @@
  * accepted prompt.
  */
 import { describe, expect, it, vi } from 'vitest'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { Context } from '@deepseek-ai/cordis'
 import type { InputTriggerController, SubmitOutcome, PickOutcome } from '../src/client/contract/input.ts'
 import { SessionInputShell } from '../src/client/input/facade.ts'
@@ -33,6 +34,36 @@ function chip(shell: SessionInputShell): void {
 }
 
 describe('reference submission', () => {
+  it('reports only accepted file chips and leaves literal path text and folders out', async () => {
+    const acceptedFiles = vi.fn()
+    const sink = vi.fn<() => Promise<SubmitOutcome>>()
+      .mockResolvedValueOnce({ kind: 'error' })
+      .mockResolvedValueOnce({ kind: 'success' })
+    const shell = new SessionInputShell({
+      actx: {} as Context, acceptedFiles, commandAttachments, defaultSink: sink,
+      inputTriggers: () => ({
+        launcher: createSnapshotStore<string | null>(null),
+        lexicon: createSnapshotStore(new Map()),
+        serializeReference: (_source, ref) => Promise.resolve(ref),
+        track: vi.fn(), arbitrate: () => 'pass', onSpace: () => false,
+        adjudicate: () => Promise.resolve(undefined), resolveClaim: () => Promise.resolve(undefined),
+        openReference: () => false, toggleSource: vi.fn(),
+      }),
+    })
+    shell.setDraft('@literal.txt ')
+    expect(shell.addReferences([
+      { appearance: 'file', source: 'reference', label: 'sales.csv', ref: '@sales.csv', clipboardText: '@sales.csv' },
+      { appearance: 'folder', source: 'reference', label: 'history/', ref: '@history/', clipboardText: '@history/' },
+    ])).toBe(true)
+    shell.submit()
+    await vi.waitFor(() => { expect(shell.snapshot.phase).toBe('plain') })
+    expect(acceptedFiles).not.toHaveBeenCalled()
+    shell.submit()
+    await vi.waitFor(() => { expect(acceptedFiles).toHaveBeenCalledWith(['@sales.csv'], []) })
+    expect(acceptedFiles).toHaveBeenCalledTimes(1)
+    shell.dispose()
+  })
+
   it('mirrors canonical reference text so a persisted draft remains resolvable after remount', async () => {
     const mirror = vi.fn()
     const first = new SessionInputShell({

@@ -74,6 +74,8 @@ Queue 预览启用空白折叠和文档边缘 trim，保留 emoji，并使用 CS
 <a id="shell-and-standard-props"></a>
 ## Shell 与标准 props
 
+[资料空间](../ui-material-library/README.zh.md)通过 `conversation/files-picked` 和 `conversation/files-accepted` 区分草稿里的本地文件与已提交的引用。`conversation/append-files` 只向可编辑的普通会话追加路径和附件，不提交草稿。成功后返回插入的引用或附件草稿标识，调用方只在发送被接纳时关联对应资料。
+
 root 作用域的 hoc Slot `conversation.hero.frame` 在所有阶段都包裹滚动区，因此首页结束时各层不会让输入框重新挂载。它的所有者 props 提供 `hero`，仅在独立 Conversation 的空白首页时为 true。各层需让滚动区仍是 body 的直接 flex 子项，例如使用 `display: contents`。首页阶段，绘制背景的 Conversation 根元素隔离层叠上下文：层中负 `z-index` 的装饰画在该背景之上、所有 Conversation 内容之下，包括输入区的接管面板。其他阶段根元素不参与层叠隔离，未经 portal 的 Conversation 浮层仍能盖住悬浮在中栏上方的 AppFrame 元素。各层自行处理输入。没有占用者时，body 保持原样。
 
 `conversation.composer.frame` 是在所有阶段包裹输入栏的 hoc 插槽。各层保持输入栏挂载，通过 `hero` 判断是否为独立首页，通过 `disabled` 判断普通文本输入是否不可用。`inputActions.insertText(text, 'end')` 在可编辑的普通草稿末尾追加一次可撤销的编辑并聚焦。异步结果仍需使用预先捕获的选区和版本。

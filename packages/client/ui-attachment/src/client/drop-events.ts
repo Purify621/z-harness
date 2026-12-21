@@ -21,8 +21,9 @@ function droppedDirectories(dataTransfer: DataTransfer, files: readonly File[]):
 }
 
 /**
- * Install one attachment view's file-drop listeners. Modal dialogs keep file drops
+ * Install one attachment view's file-drop listeners. Panels and modal dialogs keep file drops
  * with local handlers; unclaimed drops cannot attach behind them or open in the browser.
+ * @param panelOpen - the layout has hidden the conversation beneath another main panel.
  * @param canAcceptDrop - whether this view accepts the dropped files.
  * @param onAddFiles - attachment intake callback.
  * @param dragDepth - the view's retained nested-drag counter.
@@ -31,6 +32,7 @@ function droppedDirectories(dataTransfer: DataTransfer, files: readonly File[]):
  * @returns cleanup for exactly these listeners.
  */
 export function installDocumentDropEvents(
+  panelOpen: boolean,
   canAcceptDrop: ComposerAttachmentsProps['canAcceptDrop'],
   onAddFiles: ComposerAttachmentsProps['onAddFiles'],
   dragDepth: { current: number },
@@ -48,8 +50,8 @@ export function installDocumentDropEvents(
     dragDepth.current = 0
     setDragActive(false)
   }
-  const guardModal = (event: globalThis.DragEvent, dataTransfer: DataTransfer): boolean => {
-    if (document.querySelector('[role="dialog"][aria-modal="true"]') === null) return false
+  const guardLocalDrop = (event: globalThis.DragEvent, dataTransfer: DataTransfer): boolean => {
+    if (!panelOpen && !event.defaultPrevented && document.querySelector('[role="dialog"][aria-modal="true"]') === null) return false
     reset()
     if (event.type === 'dragover' && !event.defaultPrevented) dataTransfer.dropEffect = 'none'
     event.preventDefault()
@@ -57,20 +59,20 @@ export function installDocumentDropEvents(
   }
   const onDragEnter = (event: globalThis.DragEvent): void => {
     const dataTransfer = fileTransfer(event)
-    if (dataTransfer === null || guardModal(event, dataTransfer)) return
+    if (dataTransfer === null || guardLocalDrop(event, dataTransfer)) return
     event.preventDefault()
     dragDepth.current += 1
     if (!dataTransfer.types.includes(FILE_DRAG_TOKEN_TYPE)) setDragActive(true)
   }
   const onDragOver = (event: globalThis.DragEvent): void => {
     const dataTransfer = fileTransfer(event)
-    if (dataTransfer === null || guardModal(event, dataTransfer)) return
+    if (dataTransfer === null || guardLocalDrop(event, dataTransfer)) return
     event.preventDefault()
     dataTransfer.dropEffect = canAcceptDrop ? 'copy' : 'none'
   }
   const onDragLeave = (event: globalThis.DragEvent): void => {
     const dataTransfer = fileTransfer(event)
-    if (dataTransfer === null || guardModal(event, dataTransfer)) return
+    if (dataTransfer === null || guardLocalDrop(event, dataTransfer)) return
     dragDepth.current = Math.max(0, dragDepth.current - 1)
     if (dragDepth.current === 0) setDragActive(false)
     const leftViewport = event.clientX <= 0 || event.clientY <= 0
@@ -79,25 +81,32 @@ export function installDocumentDropEvents(
   }
   const onDrop = (event: globalThis.DragEvent): void => {
     const dataTransfer = fileTransfer(event)
-    if (dataTransfer === null || guardModal(event, dataTransfer)) return
+    if (dataTransfer === null || guardLocalDrop(event, dataTransfer)) return
     event.preventDefault()
-    reset()
     if (canAcceptDrop) {
       const image = dataTransfer.types.includes(FILE_DRAG_TOKEN_TYPE) ? readFileDrag(dataTransfer) : undefined
       const files = image === undefined ? [...dataTransfer.files] : [image]
       if (files.length > 0) onAddFiles(files, droppedDirectories(dataTransfer, files))
     }
   }
+  const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') reset() }
+  // Local drop targets can stop propagation. Capture only clears the invitation.
+  window.addEventListener('drop', reset, true)
+  window.addEventListener('keydown', escape, true)
+  window.addEventListener('blur', reset)
   document.addEventListener('dragenter', onDragEnter)
   document.addEventListener('dragover', onDragOver)
   document.addEventListener('dragleave', onDragLeave)
   document.addEventListener('drop', onDrop)
-  window.addEventListener('dragend', reset)
+  window.addEventListener('dragend', reset, true)
   return () => {
+    window.removeEventListener('drop', reset, true)
+    window.removeEventListener('keydown', escape, true)
+    window.removeEventListener('blur', reset)
     document.removeEventListener('dragenter', onDragEnter)
     document.removeEventListener('dragover', onDragOver)
     document.removeEventListener('dragleave', onDragLeave)
     document.removeEventListener('drop', onDrop)
-    window.removeEventListener('dragend', reset)
+    window.removeEventListener('dragend', reset, true)
   }
 }

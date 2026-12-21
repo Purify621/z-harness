@@ -1,0 +1,117 @@
+/** Browser requests for selected catalogue entries. No method sends a prompt. */
+import { route, type FileStatus, type Material, type Library, type MaterialId } from '../protocol.ts'
+
+const bridge = (globalThis as { __DSH_HOST_PATHS__?: {
+  pathFor(file: File): string
+  grant(file: File): Promise<string>
+} }).__DSH_HOST_PATHS__
+
+/** Native references require a path attested by the isolated preload. */
+export const native = bridge !== undefined
+
+/**
+ * @param file - user-selected native file.
+ * @returns an attested path, or undefined for browser-only bytes.
+ */
+export async function grant(file: File) {
+  const path = bridge?.pathFor(file)
+  if (bridge && path) return { path, proof: await bridge.grant(file) }
+  return undefined
+}
+
+function checked(response: Response) {
+  if (!response.ok) throw new Error(`Library request failed (${response.status})`)
+  return response
+}
+
+/**
+ * @param signal - cancel on panel close.
+ * @returns rows visible to the current account.
+ */
+export async function list(signal: AbortSignal): Promise<Library> {
+  return checked(await fetch(route, { signal })).json() as Promise<Library>
+}
+
+/**
+ * @param command - authenticated metadata change or file action.
+ * @returns affected key or reference size.
+ */
+export async function submit<T = { id?: MaterialId; bytes?: number }>(command: object): Promise<T> {
+  return checked(await fetch(route, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command),
+  })).json() as Promise<T>
+}
+
+/**
+ * @param id - selected reference in the active account.
+ * @param signal - stop watching on selection change or close.
+ * @returns live file attributes without reading document bytes.
+ */
+export async function inspect(id: MaterialId, signal: AbortSignal): Promise<FileStatus> {
+  const response = await fetch(route, {
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ op: 'item', id, action: 'check' }),
+  })
+  if (response.status === 404) return { state: 'missing' }
+  if (response.status === 403) return { state: 'denied' }
+  if (!response.ok) return { state: 'error' }
+  return await response.json() as FileStatus
+}
+
+/**
+ * @param file - local file selected in the picker.
+ * @param copy - retain independent bytes.
+ * @param replace - missing reference being relinked.
+ * @returns selected key.
+ */
+export async function add(file: File, copy: boolean, replace?: MaterialId) {
+  if (!copy) {
+    const approved = await grant(file)
+    if (!approved) throw new Error('Native file selection required')
+    return submit({ op: 'add', ...approved, replace })
+  }
+  if (replace) throw new Error('Cannot relink without a native file')
+  const response = checked(await fetch(route + '?upload=' + encodeURIComponent(file.name), {
+    method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' },
+  }))
+  return await response.json() as { id: MaterialId }
+}
+
+/**
+ * @param item - item already belonging to this account.
+ * @param signal - preview lifetime.
+ * @returns bytes held by the attachment intake or transient preview.
+ */
+export async function content(item: Material, signal?: AbortSignal) {
+  const response = checked(await fetch(route + '?id=' + item.id, signal ? { signal } : {}))
+  return new File([await response.blob()], item.name, { type: item.media || 'application/octet-stream' })
+}
+
+/**
+ * @param item - requested file.
+ * @returns original path or browser attachment, for the ordinary draft intake.
+ */
+export async function prepare(item: Material) {
+  if (!item.path || item.media.startsWith('image/')) return content(item)
+  await submit({ op: 'item', id: item.id, action: 'check' })
+  return item.path
+}
+
+/**
+ * @param keys - one bounded group of catalogue references.
+ * @param signal - abort when the catalogue is replaced.
+ * @returns latest observable status by reference id.
+ */
+export async function inspectBatch(keys: MaterialId[], signal: AbortSignal) {
+  const query = new URLSearchParams()
+  for (const key of keys) query.append('check', key)
+  return checked(await fetch(route + '?' + query.toString(), { signal })).json() as Promise<Record<string, FileStatus>>
+}
+
+/**
+ * @param file - the dropped or selected file.
+ * @returns whether this desktop selection can supply a local path.
+ */
+export function canLink(file: File) {
+  return Boolean(bridge?.pathFor(file))
+}

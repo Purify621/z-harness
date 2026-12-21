@@ -9,6 +9,8 @@ English | [中文](README.zh.md)
 
 ## Summary
 
+Root component factories `document.sheet`, `document.pdf`, `document.image`, `document.html` and `document.markdown` render authorized content outside a Session. Callers load the file, convert Office documents when needed and key the view by file identity. Reading state lasts for one mount. HTML uses the static viewer. The `documentThumbnail` service renders the first PDF page or a portion of the first visible worksheet as a static PNG. It releases the parser Worker on completion or cancellation.
+
 Preview files in the right Sidebar and choose among registered renderers. Markdown and code support paged text; PDF, HTML, common images, and spreadsheets receive complete bytes; unknown extensions use plain text. Word and PowerPoint documents convert locally to PDF; spreadsheets open in the browser. The tab provides file status, renderer selection, wrap, and automatic or manual reload. Plugins can add local opening controls to the header and unsupported-preview empty state.
 
 ## Table of Contents

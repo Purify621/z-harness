@@ -11,9 +11,14 @@ import { LoadingIndicator } from '../LoadingIndicator.tsx'
 export type ExcelBodyProps = DocumentPreviewProps & PropsLocale<'sidebarExcel'> & { readonly limits: ExcelLimits }
 
 /** Lazily loaded renderer input with the parser choice and main-bundle loading content. */
-export type LoadedExcelBodyProps = ExcelBodyProps & { readonly format: ExcelFormat; readonly loading: ReactNode }
+export type LoadedExcelBodyProps = Pick<ExcelBodyProps, 'content' | 'limits' | 't'> & { readonly format: ExcelFormat; readonly loading: ReactNode }
 
-const LoadedExcelBody = lazy(async () => ({ default: (await import('./excel.tsx')).ExcelBody }))
+/** @returns the deferred workbook module used for readers and covers. */
+export function loadExcel() {
+  return import('./excel.tsx')
+}
+
+const LoadedExcelBody = lazy(async () => ({ default: (await loadExcel()).ExcelBody }))
 
 /**
  * Load the browser spreadsheet renderer for every registered format.
@@ -22,8 +27,16 @@ const LoadedExcelBody = lazy(async () => ({ default: (await import('./excel.tsx'
  */
 export function LazyExcelBody(props: ExcelBodyProps): ReactNode {
   const format = excelFormat(hostFileOf(props.resourceAddress).path)
+  return <SheetPreview {...props} format={format} />
+}
+
+/**
+ * @param props - authorized workbook bytes, format and parsing limits.
+ * @returns read-only spreadsheet without a Session dependency.
+ */
+export function SheetPreview(props: Omit<LoadedExcelBodyProps, 'loading'>): ReactNode {
   const loading = <LoadingIndicator label={props.t('loading')} />
   return <Suspense fallback={loading}>
-    <LoadedExcelBody {...props} format={format} loading={loading} />
+    <LoadedExcelBody {...props} loading={loading} />
   </Suspense>
 }
