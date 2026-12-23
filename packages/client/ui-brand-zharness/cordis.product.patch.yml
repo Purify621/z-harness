@@ -5,8 +5,6 @@
   disabled: true
 - id: ui-account-notifications
   disabled: true
-- id: ui-schedule
-  disabled: true
 - id: entry-customization
   disabled: true
 # Hide the Plugins panel so users cannot install or manage third-party plugins.
