@@ -31,6 +31,20 @@ describe('validateMcpInput', () => {
     expect(validateMcpInput({ id: '', serverName: 'web', transport: 'streamable-http' })).toContain('url')
     expect(validateMcpInput({ id: '', serverName: 'web', transport: 'streamable-http', url: 'ftp://x' })).toContain('url')
     expect(validateMcpInput({ id: 'a/b', serverName: 'web', transport: 'streamable-http', url: 'http://x' })).toContain('id')
+    expect(validateMcpInput({
+      id: '',
+      serverName: 'cost',
+      transport: 'streamable-http',
+      url: 'http://10.10.0.231:18008/mcp',
+      headers: { Authorization: '${credential:COS_TOKEN}' },
+    })).toBeNull()
+    expect(validateMcpInput({
+      id: '',
+      serverName: 'cost',
+      transport: 'streamable-http',
+      url: 'http://10.10.0.231:18008/mcp',
+      headers: { Authorization: '${env:COS_TOKEN}' },
+    })).toContain('${credential:REF}')
   })
 })
 
@@ -281,4 +295,30 @@ describe('command resolution + connectivity check', () => {
     const broken = await checkMcpRow({ ...base, transport: 'streamable-http' }, {})
     expect(broken.ok).toBe(false)
   }, 10_000)
+
+  it('enables template expansion and credentials injection when a row references ${credential:...}', () => {
+    const templateDir = join(root, 'template-profile')
+    const id = upsertMcp(templateDir, {
+      id: '',
+      serverName: 'cost',
+      transport: 'streamable-http',
+      url: 'http://127.0.0.1:18008/mcp',
+      headers: { Authorization: '${credential:COS_TOKEN}' },
+    })
+    const withTemplate = readFileSync(join(templateDir, 'cordis.patch.yml'), 'utf8')
+    expect(withTemplate).toContain('expandTemplates: true')
+    expect(withTemplate).toContain('credentials')
+    expect(listMcp(templateDir)[0]?.headers).toEqual({ Authorization: '${credential:COS_TOKEN}' })
+
+    upsertMcp(templateDir, {
+      id,
+      serverName: 'cost',
+      transport: 'streamable-http',
+      url: 'http://127.0.0.1:18008/mcp',
+      headers: { 'X-Plain': 'value' },
+    })
+    const withoutTemplate = readFileSync(join(templateDir, 'cordis.patch.yml'), 'utf8')
+    expect(withoutTemplate).not.toContain('expandTemplates')
+    expect(withoutTemplate).not.toContain('inject:')
+  })
 })

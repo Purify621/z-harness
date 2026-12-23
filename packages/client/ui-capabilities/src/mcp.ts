@@ -28,6 +28,31 @@ export const MCP_PLUGIN = '@deepseek-ai/dsh-mcp-client'
 /** MCP serverName grammar (dsh-mcp-client's contract). */
 export const SERVER_NAME_RE = /^[A-Za-z0-9_-]{1,32}$/
 
+const CREDENTIAL_TEMPLATE_TOKEN_RE = /\$\{credential:[A-Za-z_][A-Za-z0-9_]*\}/
+const TEMPLATE_CANDIDATE_RE = /\$\{[^}]*\}/g
+const CREDENTIAL_TEMPLATE_EXACT_RE = /^\$\{credential:[A-Za-z_][A-Za-z0-9_]*\}$/
+
+/** Transport string fields that support `${credential:REF}` runtime expansion. */
+function transportStrings(input: McpInput): string[] {
+  if (input.transport === 'stdio') {
+    return [
+      input.command ?? '',
+      ...(input.args ?? []),
+      ...Object.values(input.env ?? {}),
+      input.cwd ?? '',
+    ]
+  }
+  return [
+    input.url ?? '',
+    ...Object.values(input.headers ?? {}),
+  ]
+}
+
+/** Whether any transport string references a `${credential:REF}` template token. */
+function hasCredentialTemplates(input: McpInput): boolean {
+  return transportStrings(input).some(value => CREDENTIAL_TEMPLATE_TOKEN_RE.test(value))
+}
+
 /** Transport choices the client supports. */
 export type McpTransport = 'stdio' | 'streamable-http'
 
@@ -261,6 +286,13 @@ export function validateMcpInput(input: McpInput): string | null {
   } else if (input.url === undefined || !/^https?:\/\//.test(input.url)) {
     return 'http transport requires an http(s) url'
   }
+  for (const value of transportStrings(input)) {
+    for (const match of value.matchAll(TEMPLATE_CANDIDATE_RE)) {
+      if (!CREDENTIAL_TEMPLATE_EXACT_RE.test(match[0])) {
+        return `invalid template token "${match[0]}" — use \${credential:REF}`
+      }
+    }
+  }
   return null
 }
 
@@ -281,6 +313,7 @@ export function upsertMcp(dirPath: string, input: McpInput): string {
     while (taken.has(id)) id = `mcp-${input.serverName}-${suffix++}`
   }
 
+  const expandTemplates = hasCredentialTemplates(input)
   const config: Record<string, unknown> = input.transport === 'stdio'
     ? {
       serverName: input.serverName,
@@ -289,14 +322,21 @@ export function upsertMcp(dirPath: string, input: McpInput): string {
       ...(input.args !== undefined && input.args.length > 0 ? { args: input.args } : {}),
       ...(input.env !== undefined && Object.keys(input.env).length > 0 ? { env: input.env } : {}),
       ...(input.cwd !== undefined && input.cwd !== '' ? { cwd: input.cwd } : {}),
+      ...(expandTemplates ? { expandTemplates: true } : {}),
     }
     : {
       serverName: input.serverName,
       transport: input.transport,
       url: input.url,
       ...(input.headers !== undefined && Object.keys(input.headers).length > 0 ? { headers: input.headers } : {}),
+      ...(expandTemplates ? { expandTemplates: true } : {}),
     }
-  const row: Record<string, unknown> = { id, name: MCP_PLUGIN, config }
+  const row: Record<string, unknown> = {
+    id,
+    name: MCP_PLUGIN,
+    ...(expandTemplates ? { inject: ['credentials'] } : {}),
+    config,
+  }
   if (input.disabled === true) row.disabled = true
 
   const node = toNode<YAMLMap>(row)

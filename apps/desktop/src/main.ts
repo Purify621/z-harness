@@ -78,7 +78,7 @@ import { hasLinuxTrayHost, hasLinuxTrayItem } from './linux-tray.ts'
 import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 import { activeProductBrand, brandLocale, installProductBrand } from './brand.ts'
-import { clearStoredSession, productDshHome, productUserView, readProductServices, readStoredSession, SESSION_USER_ENV } from './cos-api.ts'
+import { clearCosTokenCredential, clearStoredSession, productDshHome, productUserView, readProductServices, readStoredSession, SESSION_USER_ENV } from './cos-api.ts'
 import { CosDesktopUpdateSession } from './cos-update-session.ts'
 import { DesktopCosPage } from './cos-page-view.ts'
 import { CosLoginCancelled } from './cos-login-api.ts'
@@ -1116,7 +1116,9 @@ async function main(): Promise<void> {
   ipcMain.handle(DESKTOP_IPC.productSignOut, async (event) => {
     assertProductSender(event)
     cosPage.dispose()
-    await clearStoredSession(productDshHome())
+    const home = productDshHome()
+    await clearStoredSession(home)
+    await clearCosTokenCredential(home)
     app.relaunch()
     quitWithoutConfirmation()
   })

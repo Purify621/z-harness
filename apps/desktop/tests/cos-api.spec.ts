@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { clearStoredSession, cosPageNavigationAllowed, cosPageTokenArgument, ensureQwenApiKey, loginCos, productUserView, readProductServices, readRememberedAccount, readStoredSession, restoreCosSession, sessionDirectoryId, writeRememberedAccount, writeStoredSession, type CosSession } from '../src/cos-api.ts'
+import { clearCosTokenCredential, clearStoredSession, cosPageNavigationAllowed, cosPageTokenArgument, ensureQwenApiKey, loginCos, productUserView, readProductServices, readRememberedAccount, readStoredSession, restoreCosSession, sessionDirectoryId, syncCosTokenCredential, writeRememberedAccount, writeStoredSession, type CosSession } from '../src/cos-api.ts'
 
 const origin = 'http://10.10.0.231:30000'
 const webOrigin = 'http://10.10.0.231:3008'
@@ -118,5 +118,25 @@ describe('COS login', () => {
     expect(readFileSync(join(home, 'cos-account.json'), 'utf8')).not.toContain('password')
     await writeRememberedAccount(home, undefined)
     expect(await readRememberedAccount(home)).toBeUndefined()
+  })
+
+  it('syncs and clears COS_TOKEN in .credentials.yaml while preserving QWEN_API_KEY', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'zjh-cos-cred-'))
+    homes.push(home)
+    await ensureQwenApiKey(home, 'sk-test')
+    await syncCosTokenCredential(home, 'bearer tok-1')
+    expect(readFileSync(join(home, '.credentials.yaml'), 'utf8')).toBe(
+      'version: 1\nrefs:\n  COS_TOKEN: "bearer tok-1"\n  QWEN_API_KEY: sk-test\n',
+    )
+    await syncCosTokenCredential(home, 'bearer tok-2')
+    expect(readFileSync(join(home, '.credentials.yaml'), 'utf8')).toBe(
+      'version: 1\nrefs:\n  COS_TOKEN: "bearer tok-2"\n  QWEN_API_KEY: sk-test\n',
+    )
+    await clearCosTokenCredential(home)
+    expect(readFileSync(join(home, '.credentials.yaml'), 'utf8')).toBe(
+      'version: 1\nrefs:\n  QWEN_API_KEY: sk-test\n',
+    )
+    await expect(syncCosTokenCredential(home, '')).rejects.toThrow('COS token cannot be stored')
+    await expect(syncCosTokenCredential(home, 'line\nbreak')).rejects.toThrow('COS token cannot be stored')
   })
 })
