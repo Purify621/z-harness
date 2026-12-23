@@ -54,7 +54,7 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist',
     id: PANEL_ID,
-    order: 0,
+    order: -2,
     locale: NS,
     label: () => t('cos.panel'),
   }, CosSystemIcon))

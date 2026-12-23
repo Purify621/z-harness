@@ -91,6 +91,7 @@ describe('product brand plugin', () => {
     const fiber = ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
     expect(slots.entries('sidebar.panellist').map(entry => entry.options.id)).toEqual(['cos-system'])
+    expect(slots.entries('sidebar.panellist')[0]?.options.order).toBe(-2)
     expect(slots.entries('main').map(entry => entry.options.key)).toEqual(['cos-system'])
     await fiber.dispose()
     expect(slots.entries('sidebar.panellist')).toHaveLength(0)
