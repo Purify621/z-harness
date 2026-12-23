@@ -176,12 +176,25 @@ export function apply(ctx: ClientContext): void {
   // render and simply hides the button while no flow exists.
   let creatorDraft: (() => void) | undefined
   ctx.inject(['slots', 'conversation', 'sessions', 'uiWorkspace'], (scope: ClientContext) => {
+    const prepared = new WeakMap<AgentPresetSeatController, Promise<void>>()
+    scope.on('ui-workspace/prepare-view', (sessionId) => {
+      const binding = sessionId === undefined ? undefined : ctx.sessions.binding(sessionId)
+      if (sessionId !== undefined && (binding === undefined || !ctx.sessions.list.getSnapshot().byId[sessionId]?.blank)) return
+      const seat = binding === undefined ? unboundSeat : seatFor(binding)
+      const loading = seat.load()
+      prepared.set(seat, loading)
+      return loading
+    })
     const seatInjected = (sessionId: SessionId | undefined): AgentPresetSeatInjected => {
       const binding = sessionId === undefined ? undefined : ctx.sessions.binding(sessionId)
       const seat = binding === undefined ? unboundSeat : seatFor(binding)
       return {
         hooks: { agentPresetSeat: seat.store, developerTools: ctx.configForms.developerTools.enabled },
-        load: () => seat.load(),
+        load: () => {
+          const first = prepared.get(seat)
+          prepared.delete(seat)
+          return first ?? seat.load()
+        },
         select: async (id: string) => {
           const state = seat.store.getSnapshot()
           const from = analyticsMode(state.current)

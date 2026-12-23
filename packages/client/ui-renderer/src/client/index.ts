@@ -42,6 +42,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
+     * Prepare the first screen after the Loader settles and before the application mounts.
+     * Listeners must bound their wait and run without a mounted React tree.
+     * @mode parallel
+     */
+    'ui-renderer/before-mount'(): void | Promise<void>
+    /**
      * An ordinary Slot declaration or entry registration set changed. Factory
      * definitions publish through `subscribeFactory()` instead.
      * @mode emit

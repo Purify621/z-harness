@@ -9,6 +9,22 @@ function provideRenderer(ctx: Context, mount: (container: HTMLElement) => () => 
 }
 
 describe('mountClient', () => {
+  it('keeps the boot page until the first view is prepared', async () => {
+    const ctx = new Context()
+    const ready = Promise.withResolvers<undefined>()
+    const mount = vi.fn(() => () => {})
+    provideRenderer(ctx, mount)
+    ctx.on('ui-renderer/before-mount', () => ready.promise)
+    const container = document.createElement('div')
+    const mounting = mountClient(ctx, container)
+    await Promise.resolve()
+    expect(mount).not.toHaveBeenCalled()
+    ready.resolve(undefined)
+    await mounting
+    expect(mount).toHaveBeenCalledExactlyOnceWith(container)
+    await ctx.fiber.dispose()
+  })
+
   it('mounts into the container and unmounts when the tree is disposed', async () => {
     const ctx = new Context()
     const unmount = vi.fn()

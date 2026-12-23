@@ -29,6 +29,8 @@ This package is infrastructure: the web shell and the boot kernel are its only d
 
 ### What mounting does
 
+The Web kernel emits `ui-renderer/before-mount` after client activation. Listeners run in parallel while the boot page remains visible. Each listener must limit its own wait and work without a mounted component.
+
 `mount(container)` synchronously installs styles for already materialized modules, hydrates existing boot DOM when present, and renders the application. Its disposer unmounts React before releasing styles. One renderer instance owns one active mount; a second simultaneous mount rejects, while an old disposer cannot remove a later mount. Plugin disposal also releases the active mount. The renderer performs the sole context-level `renderSlot('root')` call; the root occupant owns product layout.
 
 ### For business plugins

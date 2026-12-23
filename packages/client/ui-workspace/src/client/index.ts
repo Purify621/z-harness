@@ -472,6 +472,11 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     inject: pickerInjected(factoryFlowSource),
     locale: NS,
   }, WorkspacePickerFactory)
+  // Session and workspace baselines need the connection that starts after Loader activation.
+  ctx.on('ui-renderer/before-mount', () => {
+    const waitMs = config.initialNavigationWaitMs.get()
+    if (waitMs !== undefined && waitMs > 0) return uiWorkspace.waitForInitialNavigation(waitMs)
+  })
 }
 
 /**

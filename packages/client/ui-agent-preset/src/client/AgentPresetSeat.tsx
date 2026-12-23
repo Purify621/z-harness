@@ -24,7 +24,7 @@ export interface AgentPresetSeatInjected {
     /** Seat snapshot bound by the renderer as useAgentPresetSeat. */
     agentPresetSeat: SnapshotStore<AgentPresetSeatState>
   }
-  /** Read the roster when the chip first renders. */
+  /** Use the startup roster on first mount and refresh on subsequent mounts. */
   load: () => Promise<void>
   /** Stage one preset for the next session, or select it for a started one; resolves to a refusal, or undefined. */
   select: (id: string) => Promise<string | undefined>

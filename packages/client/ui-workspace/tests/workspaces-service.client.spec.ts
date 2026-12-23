@@ -326,6 +326,54 @@ function lastOpening(open: MockInstance<UiWorkspaceService['openWorkspace']>): P
 }
 
 describe('UiWorkspaceService', () => {
+  it('releases boot at the deadline and still restores a late workspace', async () => {
+    const b = bench()
+    vi.useFakeTimers()
+    try {
+      const ready = vi.fn()
+      const boot = b.uiWorkspace.waitForInitialNavigation(100).then(ready)
+      await vi.advanceTimersByTimeAsync(99)
+      expect(ready).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      await boot
+    } finally {
+      vi.useRealTimers()
+    }
+    b.sessions.list.set(sessionState())
+    b.workspaces.list.set(workspaceState([workspace('late')]))
+    await vi.waitFor(() => { expect(b.sessions.create).toHaveBeenCalledWith({ workspaceId: wid('late') }) })
+  })
+
+  it('releases the boot wait on disposal even when neither list arrives', async () => {
+    const b = bench()
+    const boot = b.uiWorkspace.waitForInitialNavigation(60_000)
+    await b.ctx.fiber.dispose()
+    await boot
+  })
+
+  it('includes slow initial controls in the same navigation deadline', async () => {
+    const b = bench()
+    const pending = Promise.withResolvers<undefined>()
+    const prepare = vi.fn(() => pending.promise)
+    b.ctx.on('ui-workspace/prepare-view', prepare)
+    vi.useFakeTimers()
+    try {
+      const ready = vi.fn()
+      const boot = b.uiWorkspace.waitForInitialNavigation(100).then(ready)
+      await vi.advanceTimersByTimeAsync(60)
+      b.sessions.list.set(sessionState())
+      b.workspaces.list.set(workspaceState())
+      await vi.advanceTimersByTimeAsync(39)
+      expect(prepare).toHaveBeenCalledOnce()
+      expect(ready).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      await boot
+    } finally {
+      pending.resolve(undefined)
+      vi.useRealTimers()
+    }
+  })
+
   it('prepares and selects the default Workspace after both startup baselines', async () => {
     const b = bench({ configureWorkspaces: (workspaces) => {
       workspaces.initializeDefault.mockImplementation(async () => {
@@ -334,10 +382,12 @@ describe('UiWorkspaceService', () => {
         return item
       })
     } })
+    const boot = b.uiWorkspace.waitForInitialNavigation(60_000)
     expect(b.workspaces.initializeDefault).not.toHaveBeenCalled()
     b.sessions.list.set(sessionState())
     expect(b.workspaces.initializeDefault).not.toHaveBeenCalled()
     b.workspaces.list.set(workspaceState())
+    await boot
     await vi.waitFor(() => {
       expect(b.sessions.retain).toHaveBeenCalledExactlyOnceWith(sid('created-default'), { source: 'mainView', facets: { conversation: true } })
     })

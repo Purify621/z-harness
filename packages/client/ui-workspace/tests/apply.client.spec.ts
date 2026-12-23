@@ -239,6 +239,23 @@ function viewInstance(slots: SlotRegistry) {
 const settled = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0) })
 
 describe('ui-workspace apply', () => {
+  it('prepares the initial view after plugin activation only when a wait is configured', async () => {
+    const b = await bench()
+    onTestFinished(() => b.ctx.fiber.dispose())
+    const prepare = vi.fn()
+    b.ctx.on('ui-workspace/prepare-view', prepare)
+    const plugin = { inject: [...inject], apply }
+    const first = b.ctx.plugin(plugin, syncedConfig({ recentViewLimit: 10 }))
+    await first.await()
+    await b.ctx.parallel('ui-renderer/before-mount')
+    expect(prepare).not.toHaveBeenCalled()
+    await first.dispose()
+    await b.ctx.plugin(plugin, syncedConfig({ recentViewLimit: 10, initialNavigationWaitMs: 2500 })).await()
+    expect(prepare).not.toHaveBeenCalled()
+    await b.ctx.parallel('ui-renderer/before-mount')
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(undefined)
+  })
+
   it('declares the services it drives', () => {
     expect(inject).toEqual(['contextMenus',
       'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote.directoryPicker', 'layout', 'shortcuts', 'remoteAccess',

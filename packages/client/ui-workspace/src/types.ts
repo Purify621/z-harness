@@ -5,4 +5,6 @@ import type { Volatile } from '@deepseek-ai/cordis'
 export interface WorkspaceNavigationConfig {
   /** Recently viewed Sessions needing no attention kept loaded besides the main-view Session. */
   recentViewLimit: Volatile<number>
+  /** Maximum time before the first mount waits for initial navigation. Zero skips the wait. */
+  initialNavigationWaitMs: Volatile<number>
 }

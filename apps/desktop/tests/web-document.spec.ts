@@ -74,6 +74,20 @@ it('replaces the immutable cache header of plugin bundles with no-store and leav
   expect(asset.headers.get('cache-control')).toBe(immutable)
 })
 
+it('preserves Host caching only for revisioned plugin PNGs', async () => {
+  const immutable = 'public, max-age=31536000, immutable'
+  vi.stubGlobal('fetch', async () => new Response('png', { headers: { 'cache-control': immutable } }))
+  const policy = async (path: string) => {
+    const request = new Request(`dsh-app://app/plugins/${path}`)
+    return (await forwardWebRequest(request, 'http://127.0.0.1:1234/', 'c')).headers.get('cache-control')
+  }
+  expect(await policy('@scope/brand/assets/hero-logo-0123456789ab.png')).toBe(immutable)
+  expect(await policy('brand/assets/icons/logo-0123456789ab.png')).toBe(immutable)
+  expect(await policy('brand/assets/logo.png')).toBe('no-store')
+  expect(await policy('brand/assets/logo-0123456789ab.js')).toBe('no-store')
+  expect(await policy('brand/logo-0123456789ab.png')).toBe('no-store')
+})
+
 it('refuses another page origin without forwarding its request', async () => {
   const fetch = vi.fn()
   vi.stubGlobal('fetch', fetch)

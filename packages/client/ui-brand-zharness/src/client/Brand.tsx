@@ -17,6 +17,27 @@ const HERO_WORDMARK_WIDTH = 93
 export const NS = 'zharness-brand'
 
 /**
+ * Keep both PNGs available through the first render, even when navigation is slow.
+ * @returns A disposer for the image requests.
+ */
+export function preloadBrandMarks(): () => void {
+  const images = [heroLogo, logo].map((src) => {
+    const image = new Image()
+    image.fetchPriority = 'high'
+    image.src = src
+    if (typeof image.decode === 'function') {
+      void image.decode().catch((_error: unknown) => {
+        // The visible image still loads normally and has the product name as alternative text.
+      })
+    }
+    return image
+  })
+  return () => {
+    for (const image of images) image.removeAttribute('src')
+  }
+}
+
+/**
  * Render the product mark at the size requested by the sidebar or the home hero.
  * The home uses the wide wordmark at title height. The sidebar keeps the square mark.
  * @param props - Host size and the localized product name used as the accessible name.
@@ -25,7 +46,7 @@ export const NS = 'zharness-brand'
 export function BrandMark({ size, t }: (SidebarBrandMarkOwnerProps | HeroBrandMarkOwnerProps) & PropsLocale<typeof NS>) {
   const hero = size >= 28
   const align = size <= 20 ? 'sidebar' : hero ? 'hero' : undefined
-  return <img className={css.mark} src={hero ? heroLogo : logo} alt={t('name')}
+  return <img className={css.mark} src={hero ? heroLogo : logo} alt={t('name')} decoding="sync"
     width={hero ? HERO_WORDMARK_WIDTH : size} height={hero ? HERO_WORDMARK_HEIGHT : size}
     {...(align === undefined ? {} : { 'data-align': align })} />
 }

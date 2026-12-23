@@ -155,6 +155,15 @@ export interface UiWorkspace {
 }
 
 declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * Prepare the selected workspace's controls before the first mount. The navigation
+     * budget includes this work. A timeout leaves the controls free to finish later.
+     * @mode parallel
+     * @param sessionId - The restored main Session, if any.
+     */
+    'ui-workspace/prepare-view'(sessionId: SessionId | undefined): void | Promise<void>
+  }
   interface Context {
     /** Cross-Controller Workspace navigation and directory UI capability. */
     uiWorkspace: UiWorkspace
@@ -179,6 +188,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     readonly attempt: Promise<SessionId>
   }>()
   private readonly lifetime = new AbortController()
+  private readonly initialNavigation = Promise.withResolvers<void>()
   private readonly selection = createSnapshotStore<MainSelection>(
     {}, { persist: { name: 'dsh.sessions.current' } },
   )
@@ -471,6 +481,29 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     return access.whenResourceAccess('workspace', workspaceId, action, callback)
   }
 
+  /**
+   * Limit how long the boot page waits without cancelling ongoing restoration.
+   * @param milliseconds - Startup budget for the first navigation attempt.
+   * @returns Once navigation settles, the service stops or the budget expires.
+   */
+  async waitForInitialNavigation(milliseconds: number): Promise<void> {
+    const deadline = Promise.withResolvers<void>()
+    const finish = () => { deadline.resolve() }
+    const timer = setTimeout(finish, milliseconds)
+    const signal = this.lifetime.signal
+    signal.addEventListener('abort', finish, { once: true })
+    try {
+      const navigation = this.initialNavigation.promise.then(() => this.mainReference?.ready).then(() => true)
+      if (!await Promise.race([navigation, deadline.promise])) return
+      if (!signal.aborted) await Promise.race([this.ctx.parallel('ui-workspace/prepare-view', this.mainReference?.sessionId), deadline.promise])
+    } catch (error) {
+      if (!signal.aborted) console.warn('Initial workspace view unavailable:', error)
+    } finally {
+      signal.removeEventListener('abort', finish)
+      clearTimeout(timer)
+    }
+  }
+
   private watchNavigation(): () => void {
     let initial: 'waiting' | 'connecting' | 'done' = 'waiting'
     const reconcile = (): void => {
@@ -482,14 +515,19 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       if (workspace.phase !== 'ready' || sessions.phase !== 'ready') return
       if (this.mainReference !== undefined) {
         initial = 'done'
+        this.initialNavigation.resolve()
         return
       }
       initial = 'connecting'
       void this.restoreSelection(workspace, sessions).then(
-        () => { initial = 'done' },
+        () => {
+          initial = 'done'
+          this.initialNavigation.resolve()
+        },
         (reason: unknown) => {
           if (this.lifetime.signal.aborted) return
           initial = 'waiting'
+          this.initialNavigation.resolve()
           console.warn('initial Session restoration failed:', reason)
         },
       )
@@ -499,6 +537,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     const disposeSessions = this.sessions.list.subscribe(reconcile)
     reconcile()
     return () => {
+      this.initialNavigation.resolve()
       this.lifetime.abort()
       disposeSessions()
       disposeWorkspaces()

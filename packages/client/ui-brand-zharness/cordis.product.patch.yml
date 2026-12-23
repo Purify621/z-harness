@@ -11,6 +11,9 @@
 # Built-in Skills / MCP still appears under Settings via ui-capabilities.
 - id: ui-plugin-manager
   disabled: true
+- id: ui-workspace
+  config:
+    initialNavigationWaitMs: 2500
 - insert:
     - id: ui-capabilities
       name: '@deepseek-ai/dsh-client-ui-capabilities'

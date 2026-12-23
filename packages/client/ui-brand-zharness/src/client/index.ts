@@ -6,7 +6,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
-import { BrandMark, BrandName, COS_PANEL_ID, NS } from './Brand.tsx'
+import { BrandMark, BrandName, COS_PANEL_ID, NS, preloadBrandMarks } from './Brand.tsx'
 import { CosPage } from './CosPage.tsx'
 import { CosSystemIcon } from './CosSystemIcon.tsx'
 import { de, en, es, fr, ja, pt, ru, zh, type BrandKey } from './locales.ts'
@@ -34,6 +34,7 @@ export const inject = ['slots', 'locale']
  * @param ctx - Client root context.
  */
 export function apply(ctx: ClientContext): void {
+  if (typeof Image !== 'undefined') ctx.effect(preloadBrandMarks, 'ui-brand-zharness: preload product marks')
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-brand-zharness: dictionaries')
   ctx.slots.inject('sidebar.brand.mark', () =>
     ctx.slots.inject('sidebar.brand.name', () =>
@@ -42,9 +43,8 @@ export function apply(ctx: ClientContext): void {
         yield ctx.slots.register({ name: 'sidebar.brand.name', priority: BRAND_PRIORITY, locale: NS }, BrandName)
         yield ctx.slots.register({ name: 'conversation.hero.brand.mark', priority: BRAND_PRIORITY, locale: NS }, BrandMark)
       })))
-  const productUser = createProductUserSource(
-    (globalThis as { dshProductUser?: { read(): Promise<unknown> } }).dshProductUser?.read,
-  )
+  const bridge = (globalThis as { dshProductUser?: { read(): Promise<unknown> } }).dshProductUser
+  const productUser = createProductUserSource(bridge === undefined ? undefined : () => bridge.read())
   ctx.slots.inject('settings.launcher', function* () {
     yield ctx.slots.register({
       name: 'settings.launcher', locale: NS, inject: () => ({ hooks: { productUser }, signOut: requestProductSignOut }),

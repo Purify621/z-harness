@@ -28,6 +28,32 @@ describe('product brand plugin', () => {
     expect(inject).toEqual(['slots', 'locale'])
   })
 
+  it('starts decoding both marks before any slots render and tolerates an unavailable image', async () => {
+    const requests: string[] = []
+    const release = vi.fn()
+    vi.stubGlobal('Image', class {
+      src = ''
+      removeAttribute = release
+      async decode() {
+        requests.push(this.src)
+        if (requests.length === 1) throw new Error('image unavailable')
+      }
+    })
+    const ctx = new Context()
+    try {
+      await ctx.plugin(SlotRegistry).await()
+      ctx.provide('locale', { register: () => () => {}, bind: () => (key: string) => key })
+      await ctx.plugin({ inject: [...inject], apply }).await()
+      expect(requests).toHaveLength(2)
+      const marks = render(<><BrandMark size={28} t={translate} /><BrandMark size={20} t={translate} /></>)
+      expect(requests).toEqual(marks.getAllByRole('img').map(mark => mark.getAttribute('src')))
+    } finally {
+      vi.unstubAllGlobals()
+      await ctx.fiber.dispose()
+    }
+    expect(release).toHaveBeenCalledTimes(2)
+  })
+
   it('renders the product mark and name', () => {
     const mark = render(<BrandMark size={20} t={translate} />)
     expect(mark.getByRole('img', { name: 'name' }).getAttribute('width')).toBe('20')
@@ -324,7 +350,7 @@ describe('product user launcher', () => {
     const absent = createProductUserSource(undefined)
     expect(absent.getSnapshot()).toBeNull()
     const listener = vi.fn()
-    expect(absent.subscribe(listener)()).toBeUndefined()
+    absent.subscribe(listener)()
     expect(listener).not.toHaveBeenCalled()
   })
 

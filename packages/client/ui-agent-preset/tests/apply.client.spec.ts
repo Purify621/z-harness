@@ -547,8 +547,8 @@ describe('ui-agent-preset apply', () => {
     conversation()
   })
 
-  it('moves the chip when the default changes on the settings surface', async () => {
-    const { ctx, slots, moveDefault, remote } = await bench()
+  it('opens the home picker with the prefetched default and follows settings changes', async () => {
+    const { ctx, slots, calls, moveDefault, remote } = await bench()
     declareRoot(slots)
     const conversation = declareConversation(slots)
     ctx.provide('conversation', {} as never)
@@ -558,7 +558,11 @@ describe('ui-agent-preset apply', () => {
 
     const chip = slots.entries('conversation.hero.agentPreset')[0]!
     const seat = (chip.inject as unknown as () => AgentPresetSeatInjected)()
+    await ctx.parallel('ui-workspace/prepare-view', undefined)
+    expect(seat.hooks.agentPresetSeat.getSnapshot().current).toBe('standard')
+    const beforeMount = calls.filter(call => call === 'list').length
     await seat.load()
+    expect(calls.filter(call => call === 'list')).toHaveLength(beforeMount)
     expect(seat.hooks.agentPresetSeat.getSnapshot().current).toBe('standard')
 
     // The chip opens on the deployment default, and the setting it comes from
@@ -605,7 +609,11 @@ describe('ui-agent-preset apply', () => {
     const same = injectSeat(brandString<SessionId>('s1'))
     expect(same.hooks.agentPresetSeat).toBe(first.hooks.agentPresetSeat)
 
+    await ctx.parallel('ui-workspace/prepare-view', brandString<SessionId>('s1'))
+    const beforeMount = calls.filter(call => call === 'list').length
     await first.load()
+    expect(first.hooks.agentPresetSeat.getSnapshot().current).toBe('standard')
+    expect(calls.filter(call => call === 'list')).toHaveLength(beforeMount)
     const beforeRefresh = calls.length
     remote.emit('settings/document-updated', ['agent-preset-registry', 1])
     await vi.waitFor(() => { expect(calls.length).toBeGreaterThan(beforeRefresh + 2) })
