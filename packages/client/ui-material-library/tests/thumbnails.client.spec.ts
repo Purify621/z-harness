@@ -38,6 +38,53 @@ it('drops offscreen jobs and reuses only the matching file revision within capac
   expect(request).toHaveBeenCalledTimes(3)
 })
 
+it('lets light cards finish during a conversion without exceeding two slots', async () => {
+  const started: string[] = []
+  const document = Promise.withResolvers<undefined>()
+  const text = Promise.withResolvers<undefined>()
+  vi.stubGlobal('fetch', async (url: string) => {
+    const id = new URL(url, 'https://example.test').searchParams.get('id')!
+    started.push(id)
+    if (id === 'one') await document.promise
+    if (id === 'notes') await text.promise
+    return new Response('preview')
+  })
+  const schedule = thumbnailQueue(async () => 'page', 2, 5)
+  const ready = vi.fn()
+  for (const id of ['one', 'two', 'notes', 'summary']) {
+    const name = id === 'one' || id === 'two' ? 'file.pptx' : 'file.md'
+    schedule({ ...original, id: id as MaterialId, name }, ready)
+  }
+  await vi.waitFor(() => { expect(started).toEqual(['one', 'notes']) })
+  text.resolve(undefined)
+  await vi.waitFor(() => { expect(started).toEqual(['one', 'notes', 'summary', 'two']) })
+  document.resolve(undefined)
+  await vi.waitFor(() => { expect(ready).toHaveBeenCalledTimes(4) })
+})
+
+it('alternates queued light and document work with one slot', async () => {
+  const request = vi.fn(async () => new Response('preview'))
+  vi.stubGlobal('fetch', request)
+  const schedule = thumbnailQueue(async () => 'page', 1, 3)
+  const done: string[] = []
+  for (const name of ['slides.ppt', 'note.txt', 'readme.md']) {
+    schedule({ ...original, name, id: name as MaterialId }, () => { done.push(name) })
+  }
+  await vi.waitFor(() => { expect(done).toEqual(['note.txt', 'slides.ppt', 'readme.md']) })
+})
+
+it('distinguishes failed covers from canceled work and allows another attempt', async () => {
+  const request = vi.fn().mockResolvedValueOnce(new Response('', { status: 404 }))
+    .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(new Response('source'))
+  vi.stubGlobal('fetch', request)
+  const schedule = thumbnailQueue(async () => 'cover', 1, 1)
+  const read = () => new Promise((resolve) => { schedule(original, resolve) })
+  expect(await read()).toBeNull()
+  expect(await read()).toBeNull()
+  expect(schedule.peek(original)).toBeUndefined()
+  expect(await read()).toEqual({ image: 'cover' })
+})
+
 it('reduces HTML to inert text and never loads resources from the page', async () => {
   const request = vi.fn(async () => new Response('<script>bad()</script><h1>Title</h1><img src="https://invalid.test/pixel">'))
   vi.stubGlobal('fetch', request)

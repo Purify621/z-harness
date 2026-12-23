@@ -46,9 +46,11 @@ Background indexing reads the current account's committed history, skips inherit
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-List and grid mount only the visible rows and nearby rows. Search, sorting and selection cover all matching records. The catalogue returns metadata before checking originals. The client prioritizes visible references in batches of up to 24. Each request checks up to `checkConcurrency` files at once (default 4).
+List and grid mount only the visible rows and nearby rows. Search, sorting and selection cover all matching records. The client restores the last layout while reloading the catalogue. It checks visible references separately from offscreen files in batches of up to 24. Each request checks up to `checkConcurrency` files at once (default 4).
 
-Visible grid cards share a memory cache of up to `thumbnailCacheSize` covers (default 96) and run at most `thumbnailConcurrency` jobs (default 2). Returning from a chat reuses cached covers after reloading the catalogue. A linked original must pass a fresh version check before reuse. Removed entries leave the cache when the catalogue refreshes. Changing accounts or restarting the library host starts a new cache. Background Office conversions share the document service. Unsupported files use type icons. ZIP downloads keep duplicate names distinct and default to a combined `maxArchiveBytes` of 256 MiB including headers.
+Visible grid cards share a memory cache of up to `thumbnailCacheSize` covers (default 96) and run at most `thumbnailConcurrency` jobs (default 2). Text and images can load alongside document conversions. Cached copies appear with the catalogue. Linked originals require a fresh version check. After 150 ms, pending cards show a placeholder for their file type. After two seconds they show a loading hint. A failed thumbnail can be retried on its card. Unsupported formats keep their type icon.
+
+Removed entries leave the cache when the catalogue refreshes. Changing accounts or restarting the library host starts a new cache. Background Office conversions share the document service. ZIP downloads keep duplicate names distinct and default to a combined `maxArchiveBytes` of 256 MiB including headers.
 
 Saving a separate copy keeps the original reference and adds a distinct entry. Identical snapshots share bytes until the last copy is removed. Opening, refreshing and refocusing the library check linked files. The open reference is checked every `checkIntervalMs` (four seconds by default). A change offers a reload. Starting a chat, downloading or saving a copy from a changed preview asks whether to reload or use the latest original. A linked path can change again before the model reads it.
 

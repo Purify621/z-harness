@@ -11,6 +11,7 @@ import { dictionaries, type Label } from './locales.ts'
 import { LibraryPanel, LibraryIcon, Picker, type Actions } from './Library.tsx'
 import type { MaterialId } from '../protocol.ts'
 import { thumbnailStore } from './Thumbnail.tsx'
+import { createLibraryViewStore } from './browse.ts'
 import { feedback, LibraryFeedback } from './feedback.tsx'
 import { grant, submit, prepare } from './requests.ts'
 
@@ -102,7 +103,7 @@ export function apply(ctx: Context): void {
     name: 'sidebar.panellist', id: panel, order: -1, locale, label: () => t('title'),
   }, LibraryIcon))
   ctx.slots.inject('main', () => ctx.slots.register({
-    name: 'main', key: panel, locale, inject: () => actions,
+    name: 'main', key: panel, locale, store: createLibraryViewStore(), inject: () => actions,
   }, LibraryPanel))
   ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
     name: 'conversation.input.left', id: locale, locale, inject: () => actions,

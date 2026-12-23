@@ -1,8 +1,8 @@
 /** The account library and multi-file picker share filters and origin labels. */
-import { useCallback, useEffect, type DragEvent as ReactDragEvent, type MouseEvent, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, type DragEvent as ReactDragEvent, type KeyboardEvent, type MouseEvent, useMemo, useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { PropsLocale, PropsRuntime, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { PropsLocale, PropsRuntime, PropsRenderFactories, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { writeClipboard, Button, Tooltip, IconFlatListOutlineRegular, FileTypeIcon,
   IconFolderCloseRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular,
   IconSearchOutlineRegular, Modal, Menu, Pill, type MenuEntry, IconEllipsisOutlineRegular, IconSlidersTwoOutlineRegular,
@@ -12,21 +12,27 @@ import { writeClipboard, Button, Tooltip, IconFlatListOutlineRegular, FileTypeIc
   IconFolderOpenOutlineRegular, IconCheckOutlineRegular, IconSparkleRegular, IconUserOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { Material, Library, MaterialId, FileStatus, Removal } from '../protocol.ts'
-import { useVisibleRows, useReferenceChecks } from './browse.ts'
+import { useVisibleRows, useReferenceChecks, type createLibraryViewStore } from './browse.ts'
 import { useDownload, DownloadDialog } from './download.tsx'
 import type { feedback } from './feedback.tsx'
 import { UndoNotice } from './UndoNotice.tsx'
 import { add, canLink, list, inspect, native, submit } from './requests.ts'
 import type { Label } from './locales.ts'
 import { category, Preview, renderer } from './Preview.tsx'
-import { Thumbnail, type thumbnailStore } from './Thumbnail.tsx'
+import { Thumbnail, useThumbnail, type thumbnailStore } from './Thumbnail.tsx'
 import { compare, relativeTime, orders, toggle, type Order } from './operations.ts'
 import css from './Library.module.css'
 
 type WorkspaceId = Parameters<Context['uiWorkspace']['openWorkspace']>[0]
 type Labels = PropsLocale<'material-library'>
 type Common = Actions & Labels & PropsRenderFactories & Pick<PropsRuntime<'main'>, 'useWorkspaces' | 'useSessions'>
-type BrowserProps = Common & { session?: SessionId; close?: () => void }
+type ViewStore = PropsStore<ReturnType<typeof createLibraryViewStore>>
+type BrowserProps = Common & {
+  session?: SessionId
+  close?: () => void
+  previousView?: Library['view'] | undefined
+  remember?: ViewStore['actions']['remember']
+}
 
 /** Draft and navigation actions supplied by the active client scope. */
 export interface Actions {
@@ -78,8 +84,9 @@ export function LibraryIcon({ size }: PropsRuntime<'sidebar.panellist'>) {
  * @param props - root scope and library actions.
  * @returns account catalogue.
  */
-export function LibraryPanel(props: PropsRuntime<'main'> & Actions & Labels & PropsRenderFactories) {
-  return <div className={css.page}><Browser {...props} /></div>
+export function LibraryPanel(props: PropsRuntime<'main'> & Actions & Labels & PropsRenderFactories & ViewStore) {
+  const previousView = props.useStore(s => s.view)
+  return <div className={css.page}><Browser {...props} previousView={previousView} remember={props.actions.remember} /></div>
 }
 
 /**
@@ -104,8 +111,71 @@ export function Picker(props: PropsRuntime<'conversation.input.left'> & Actions 
   </>
 }
 
+function FileButton({
+  t, file, by, order, now, picking, checked, schedule, managing, mark, inspectFile, last, ...button
+}: Labels & {
+  file: Material
+  by: Label
+  order: Order
+  now: number
+  picking: boolean
+  checked: boolean
+  managing: boolean
+  schedule: ReturnType<Actions['thumbnail']> | undefined
+  mark: (file: Material, range: boolean) => void
+  inspectFile: (file: Material, button: HTMLButtonElement) => void
+  last: { current: MaterialId | undefined }
+} & Pick<React.ButtonHTMLAttributes<HTMLButtonElement>, 'aria-pressed' | 'disabled'>) {
+  const card = useThumbnail(file, schedule)
+  const suffix = Array.from(file.name).slice(-10).join('')
+  const long = file.name.length > suffix.length + 6
+  const when = order === 'added' ? file.firstTime : file.time
+  const date = order === 'modified' ? file.status?.modified : when
+  const timeKey = order === 'name' ? 'time' : order
+  const onKeyDown = useCallback((event: KeyboardEvent<HTMLButtonElement>) => {
+    if (picking || (event.key !== ' ' && event.key !== 'Enter')) return
+    event.preventDefault()
+    if (event.repeat) return
+    if (event.key === ' ') mark(file, event.shiftKey)
+    else inspectFile(file, event.currentTarget)
+  }, [picking, mark, file, inspectFile])
+  const onClick = useCallback((event: MouseEvent<HTMLButtonElement>) => {
+    if (picking || managing || event.ctrlKey || event.metaKey || event.shiftKey) {
+      mark(file, !picking && event.shiftKey)
+      return
+    }
+    inspectFile(file, event.currentTarget)
+    last.current = file.id
+  }, [picking, managing, mark, file, inspectFile, last])
+  return <>
+    <button type="button" className={css.file} title={file.name} aria-busy={card.loading} onKeyDown={onKeyDown} onClick={onClick} {...button}>
+      {picking && <span className={css.check} aria-hidden>{checked && <IconCheckOutlineRegular />}</span>}
+      {schedule ? <Thumbnail file={file} card={card} hint={t('generating')} />
+        : <FileTypeIcon path={file.name} size={picking ? 26 : 30} />}
+      <span className={css.summary}>
+        <span className={css.name}>
+          <span className={css.filename}>{long
+            ? <><span className={css.ellipsis}>{file.name.slice(0, -suffix.length)}</span><span>{suffix}</span></>
+            : <span className={css.ellipsis}>{file.name}</span>}</span>
+          {file.favorite && <span className={css.star} aria-label={t('favorite')}>★</span>}</span>
+        <span className={css.sub}>
+          {schedule ? t(by) + ' · ' : file.name.includes('.') && file.name.slice(file.name.lastIndexOf('.') + 1).toUpperCase() + ' · '}
+          {order === 'size' ? size(file.bytes) : <time title={t(timeKey) + ' · ' + (date === undefined ? t('unknown') : new Date(date).toLocaleString())}>
+            {date === undefined ? t('unknown') : relativeTime(date, now, t('language'), t('justNow'))}
+          </time>}
+          {file.independent && ' · ' + t('copy')}
+        </span>
+        {unavailable(file) && <span className={css.warn}>{t(fileState(file) ?? 'unavailable')}</span>}
+      </span>
+    </button>
+    {schedule && card.failed && <Button size="sm" className={css.retryCover} disabled={button.disabled}
+      aria-label={t('retryCover') + ' ' + file.name} title={t('retryCover')} onClick={card.retry}
+      icon={<IconRefreshOutlineRegular size={14} />}>{t('retry')}</Button>}
+  </>
+}
+
 function Browser({
-  t, channel, session, close, open, insert, thumbnail, onReselect, useWorkspaces, useSessions, renderFactorySlot,
+  t, channel, session, close, open, insert, thumbnail, onReselect, useWorkspaces, useSessions, renderFactorySlot, previousView, remember,
 }: BrowserProps) {
   const spaces = useWorkspaces(s => s.items)
   const workspaces = useMemo(() => spaces.map(w => ({
@@ -175,13 +245,15 @@ function Browser({
   }, [chosen])
   const filePicker = useRef<HTMLInputElement>(null)
   const picking = session !== undefined
-  const grid = !picking && (view ?? catalogue?.view) === 'grid'
+  const layout = view ?? catalogue?.view ?? previousView
+  const grid = !picking && layout === 'grid'
   const schedule = catalogue?.schedule
   const switchView = useCallback((event: MouseEvent<HTMLButtonElement>) => {
     const next = event.currentTarget.value === 'grid' ? 'grid' : 'list'
     changeView(next)
+    remember?.(next)
     void submit({ op: 'view', view: next }).catch(() => { fail('saveViewFailed') })
-  }, [])
+  }, [remember])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -190,6 +262,7 @@ function Browser({
       try {
         const result = await list(controller.signal)
         if (controller.signal.aborted) return
+        remember?.(result.view)
         setCatalogue({ ...result, schedule: thumbnail(result), removals: channel.removals(result.thumbnailScope) })
         setNow(Date.now())
         update((old) => {
@@ -208,7 +281,7 @@ function Browser({
     }
     void request()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [revision, thumbnail, channel])
+  }, [revision, thumbnail, channel, remember])
 
   useEffect(() => {
     const onFocus = () => { refresh(n => n + 1) }
@@ -290,7 +363,9 @@ function Browser({
       return next
     })
   }, [])
-  useReferenceChecks(catalogue?.rows, scroll, publish)
+  // The catalogue can arrive before the virtualizer has mounted its first range.
+  const waitingForRange = visible.length > 0 && groups.length === 0
+  useReferenceChecks(waitingForRange ? undefined : catalogue?.rows, scroll, publish)
   const selectedKeys = useMemo(() => new Set(selected), [selected])
   const selection = useMemo(() => {
     const rows = new Map((picking ? entries : filtered).map(r => [r.item.id, r.item]))
@@ -298,7 +373,7 @@ function Browser({
   }, [picking, entries, filtered, selected])
   const managing = !picking && selection.length > 0
   const clear = useCallback(() => { select([]); last.current = undefined }, [])
-  const inspectFile = (file: Material, button: HTMLButtonElement) => {
+  const inspectFile = useCallback((file: Material, button: HTMLButtonElement) => {
     clear()
     fail(undefined)
     if (!renderer(file) || unavailable(file)) {
@@ -308,17 +383,17 @@ function Browser({
     opener.current = button
     setPreview(undefined)
     choose(file.id)
-  }
+  }, [clear])
   const resetScope = useCallback(() => {
     hide()
     if (!picking) clear()
   }, [hide, picking, clear])
-  const mark = (file: Material, range: boolean) => {
+  const mark = useCallback((file: Material, range: boolean) => {
     hide()
     const start = range ? last.current : undefined
     if (!start) last.current = file.id
     select(ids => toggle(ids, visible, file.id, start))
-  }
+  }, [hide, visible])
   useEffect(() => {
     if (picking || popup || confirm || skipped || details || archive || busy) return
     const keydown = (event: KeyboardEvent) => {
@@ -815,7 +890,7 @@ function Browser({
           icon={<IconRefreshOutlineRegular className={loading ? css.spin : undefined} size={16} />} />
         {!picking && <div className={css.modes}>{(['grid', 'list'] as const).map(mode =>
           <Tooltip key={mode} label={t(mode)} side="bottom" portal>
-            <Button size="sm" className={css.icon} value={mode} aria-label={t(mode)} aria-pressed={grid === (mode === 'grid')}
+            <Button size="sm" className={css.icon} value={mode} aria-label={t(mode)} aria-pressed={layout === mode}
               onClick={switchView} icon={mode === 'list' ? <IconFlatListOutlineRegular size={16} /> :
                 <span aria-hidden className={css.tiles}><i /><i /><i /><i /></span>} />
           </Tooltip>)}</div>}
@@ -834,7 +909,8 @@ function Browser({
       {problem && <div className={noFiles ? css.blank : css.alert} role="alert">{t(problem)}
         <Button size="sm" disabled={busy} onClick={retry}>{t('retry')}</Button>
       </div>}
-      {(!catalogue || (noFiles && catalogue.indexing)) && !problem && <div aria-label={t('loading')} className={css.skeleton} />}
+      {(!catalogue || (noFiles && catalogue.indexing)) && !problem && <div aria-label={t('loading')} className={css.skeleton}
+        data-returning={!catalogue && previousView !== undefined} />}
       {catalogue && !filtered.length && !(noFiles && (problem || catalogue.indexing)) && <div className={css.blank}>
         {narrowed ? <IconSearchOutlineRegular size={34} /> : <IconLayersOutlineRegular size={36} />}
         <h2>{t(emptyKey)}</h2>
@@ -843,16 +919,12 @@ function Browser({
       </div>}
       <div ref={scroll} className={css.list} data-grid={grid} data-managing={managing}>
         {filtered.length > 0 && <div className={css.window} style={{ height: virtual.getTotalSize(), paddingTop: groups[0]?.start ?? 0 }}>
-          {groups.map(group => <div key={group.key} ref={virtual.measureElement} data-index={group.index} className={css.line}>
+          {groups.map(group => <div key={group.key} ref={virtual.measureElement} data-index={group.index} className={css.line}
+            data-viewport={virtual.range && group.index >= virtual.range.startIndex && group.index <= virtual.range.endIndex}>
             {filtered.slice(group.index * width, group.index * width + width).map(({ item: file, source, chats }) => {
               const checked = selectedKeys.has(file.id)
               const active = checked || file === item || file.id === menuId
               const by = source === 'submitted' ? 'me' : source === 'delivered' ? 'ai' : 'manual'
-              const suffix = Array.from(file.name).slice(-10).join('')
-              const long = file.name.length > suffix.length + 6
-              const when = order === 'added' ? file.firstTime : file.time
-              const date = order === 'modified' ? file.status?.modified : when
-              const timeKey = order === 'name' ? 'time' : order
               return <div key={file.id} data-material={file.id} data-selected={active} data-checked={checked} className={css.row}
                 onContextMenu={(event) => {
                   if (picking) return
@@ -864,43 +936,11 @@ function Browser({
                   aria-label={t('select') + ' ' + file.name} disabled={busy} onClick={(event) => { mark(file, event.shiftKey) }}>
                   <span>{checked && <IconCheckOutlineRegular size={14} />}</span>
                 </button>}
-                <button type="button" className={css.file} aria-pressed={managing || picking ? checked : file === item}
-                  disabled={busy || (picking && unavailable(file) && !checked)} title={file.name}
-                  onKeyDown={(event) => {
-                    if (picking || (event.key !== ' ' && event.key !== 'Enter')) return
-                    event.preventDefault()
-                    if (event.repeat) return
-                    if (event.key === ' ') mark(file, event.shiftKey)
-                    else inspectFile(file, event.currentTarget)
-                  }}
-                  onClick={(event) => {
-                    if (picking || managing || event.ctrlKey || event.metaKey || event.shiftKey) {
-                      mark(file, !picking && event.shiftKey)
-                      return
-                    }
-                    inspectFile(file, event.currentTarget)
-                    last.current = file.id
-                  }}>
-                  {picking && <span className={css.check} aria-hidden>{checked && <IconCheckOutlineRegular />}</span>}
-                  {grid && schedule ? <Thumbnail
-                    key={catalogue.thumbnailScope + '/' + String(file.status?.version ?? file.status?.state ?? file.firstTime)}
-                    file={file} schedule={schedule} /> : <FileTypeIcon path={file.name} size={picking ? 26 : 30} />}
-                  <span className={css.summary}>
-                    <span className={css.name}>
-                      <span className={css.filename}>{long
-                        ? <><span className={css.ellipsis}>{file.name.slice(0, -suffix.length)}</span><span>{suffix}</span></>
-                        : <span className={css.ellipsis}>{file.name}</span>}</span>
-                      {file.favorite && <span className={css.star} aria-label={t('favorite')}>★</span>}</span>
-                    <span className={css.sub}>
-                      {grid ? t(by) + ' · ' : file.name.includes('.') && file.name.slice(file.name.lastIndexOf('.') + 1).toUpperCase() + ' · '}
-                      {order === 'size' ? size(file.bytes) : <time title={t(timeKey) + ' · ' + (date === undefined ? t('unknown') : new Date(date).toLocaleString())}>
-                        {date === undefined ? t('unknown') : relativeTime(date, now, t('language'), t('justNow'))}
-                      </time>}
-                      {file.independent && ' · ' + t('copy')}
-                    </span>
-                    {unavailable(file) && <span className={css.warn}>{reason(file)}</span>}
-                  </span>
-                </button>
+                <FileButton key={grid ? catalogue?.thumbnailScope : 'list'} file={file} by={by} order={order} now={now}
+                  t={t} schedule={grid ? schedule : undefined} picking={picking} checked={checked}
+                  managing={managing} mark={mark} inspectFile={inspectFile} last={last}
+                  aria-pressed={managing || picking ? checked : file === item}
+                  disabled={busy || (picking && unavailable(file) && !checked)} />
                 {!grid && !managing && !picking && chats.length > 1 && <Button size="sm" className={css.related} value={file.id} onClick={seeChats}>
                   {chats.length} {t('chats')}</Button>}
                 {!grid && <span className={css.source} title={t(source === 'submitted' ? 'meHint' : source === 'delivered' ? 'aiHint' : 'manualHint')}>

@@ -392,6 +392,143 @@ it('keeps measured rows still during selection and reuses covers when returning 
   }
 })
 
+it('restores the grid before the catalogue and reveals only verified linked covers', async () => {
+  const scaffold = await launchWebScaffold({
+    extraOverlayPath: fileURLToPath(new URL('./material-library.overlay.yml', import.meta.url)),
+  })
+  const executablePath = process.env.DSH_PLAYWRIGHT_EXECUTABLE_PATH
+  const browser = await chromium.launch(executablePath === undefined ? {} : { executablePath })
+  const catalogue = Promise.withResolvers<undefined>()
+  const inspection = Promise.withResolvers<undefined>()
+  try {
+    const page = await browser.newPage({ locale: ZH_BROWSER_LOCALE, viewport: { width: 1280, height: 780 } })
+    const rows = Array.from({ length: 36 }, (_, i) => ({
+      id: i.toString(16).padStart(64, '0'), name: `report-${i}.md`, path: `/docs/report-${i}.md`,
+      mode: 'reference', firstSource: 'manual', bytes: 12, media: 'text/markdown',
+      aliases: [], origins: [], time: 100 - i, firstTime: 100 - i, favorite: false,
+    }))
+    let returning = false
+    let reads = 0
+    const batches: string[][] = []
+    await page.route('**/api/material-library*', async (route) => {
+      const params = new URL(route.request().url()).searchParams
+      if (params.has('thumbnail')) {
+        if (params.get('id') === rows[0]!.id) reads++
+        return route.fulfill({ body: 'Cover ' + (params.get('id') ?? '') })
+      }
+      if (params.has('check')) {
+        const ids = params.getAll('check')
+        if (returning) {
+          batches.push(ids)
+          await inspection.promise
+        }
+        return route.fulfill({ json: Object.fromEntries(ids.map(id => [id, { state: 'ready', version: 'v1' }])) })
+      }
+      if (returning) await catalogue.promise
+      return route.fulfill({ json: { rows, indexing: false, failed: false, desktop: true, view: 'grid',
+        checkIntervalMs: 4000, thumbnailScope: 'linked', thumbnailConcurrency: 2, thumbnailCacheSize: 96, maxArchiveBytes: 100000 } })
+    })
+    await page.goto(scaffold.authenticatedUrl)
+    await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const list = page.locator('[data-grid][data-managing]')
+    const first = list.locator('button[title="report-0.md"] > span[aria-hidden]').first()
+    const text = 'Cover ' + rows[0]!.id
+    await button('资料空间').click()
+    await page.getByText(text, { exact: true }).waitFor()
+    const box = await first.boundingBox()
+    await button('新建会话').filter({ hasText: '新会话' }).click()
+    await list.waitFor({ state: 'hidden' })
+    returning = true
+    await button('资料空间').click()
+    expect(await list.getAttribute('data-grid')).toBe('true')
+    expect(await button('网格').getAttribute('aria-pressed')).toBe('true')
+    catalogue.resolve(undefined)
+    await first.waitFor()
+    await expect.poll(() => batches.length).toBe(1)
+    expect(batches[0]?.[0]).toBe(rows[0]!.id)
+    expect(batches[0]!.length).toBeLessThan(24)
+    expect(await first.boundingBox()).toEqual(box)
+    expect(await first.locator('svg, img').count()).toBe(0)
+    expect(await first.getByText(text, { exact: true }).count()).toBe(0)
+    inspection.resolve(undefined)
+    await page.getByText(text, { exact: true }).waitFor()
+    expect(await first.boundingBox()).toEqual(box)
+    expect(reads).toBe(1)
+  } finally {
+    catalogue.resolve(undefined)
+    inspection.resolve(undefined)
+    await browser.close()
+    await scaffold.close()
+  }
+})
+
+it('shows delayed type-specific covers and retries only a failed card', async () => {
+  const scaffold = await launchWebScaffold({
+    extraOverlayPath: fileURLToPath(new URL('./material-library.overlay.yml', import.meta.url)),
+  })
+  const executablePath = process.env.DSH_PLAYWRIGHT_EXECUTABLE_PATH
+  const browser = await chromium.launch(executablePath === undefined ? {} : { executablePath })
+  const release = Promise.withResolvers<undefined>()
+  try {
+    const page = await browser.newPage({ locale: ZH_BROWSER_LOCALE, viewport: { width: 1280, height: 900 } })
+    await page.setContent('<h1>Quarterly update</h1>')
+    const pdf = await page.pdf()
+    const image = await page.screenshot()
+    const now = Date.now()
+    const rows = ['季度汇报.pptx', '采购计划.xlsx', '技术资料.docx', '产品介绍.png', '会议纪要.md', '档案.zip'].map((name, i) => ({
+      id: i.toString(16).padStart(64, '0'), name, mode: 'copy', firstSource: 'manual', bytes: 10,
+      media: 'application/octet-stream', aliases: [], origins: [], time: now - i, firstTime: now - i, favorite: false,
+    }))
+    const reads = rows.map(() => 0)
+    await page.route('**/api/material-library*', async (route) => {
+      const params = new URL(route.request().url()).searchParams
+      if (!params.has('thumbnail')) return route.fulfill({ json: {
+        rows, indexing: false, failed: false, desktop: false, view: 'grid', thumbnailScope: 'cold',
+        checkIntervalMs: 4000, thumbnailConcurrency: 2, thumbnailCacheSize: 96, maxArchiveBytes: 100000,
+      } })
+      const index = rows.findIndex(row => row.id === params.get('id'))
+      reads[index] = reads[index]! + 1
+      await release.promise
+      if (index === 0 && reads[0] === 1) return route.fulfill({ status: 503 })
+      if (params.has('pdf')) return route.fulfill({ body: pdf })
+      if (index === 3) return route.fulfill({ body: image })
+      return route.fulfill({ body: 'Summary' })
+    })
+    await page.goto(scaffold.authenticatedUrl)
+    await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await button('资料空间').click()
+    const list = page.locator('[data-grid=true][data-managing]')
+    const slide = list.locator('button[title="季度汇报.pptx"]')
+    const skeletons = list.locator('[data-shape]')
+    await expect.poll(() => skeletons.count()).toBe(5)
+    expect(await skeletons.evaluateAll(items => items.map(el => el.getAttribute('data-shape'))))
+      .toEqual(['slides', 'sheet', 'document', 'image', 'document'])
+    const before = await slide.boundingBox()
+    const hint = slide.getByText('正在生成预览…')
+    await expect.poll(() => hint.evaluate(node => getComputedStyle(node).opacity), { timeout: 5000 }).toBe('1')
+    expect(await slide.getAttribute('aria-busy')).toBe('true')
+    await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' })
+    await expect.poll(() => slide.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0)
+    release.resolve(undefined)
+    const retry = button('重试缩略图 季度汇报.pptx')
+    await retry.waitFor()
+    await list.getByText('Summary', { exact: true }).waitFor()
+    await retry.click()
+    await slide.locator('img').waitFor()
+    await expect.poll(() => skeletons.count()).toBe(0)
+    expect(await slide.getAttribute('aria-busy')).toBe('false')
+    expect(await slide.boundingBox()).toEqual(before)
+    expect(await retry.count()).toBe(0)
+    expect(reads).toEqual([2, 1, 1, 1, 1, 0])
+  } finally {
+    release.resolve(undefined)
+    await browser.close()
+    await scaffold.close()
+  }
+})
+
 it('windows large catalogues while retaining every search result and selection', async () => {
   const scaffold = await launchWebScaffold({
     extraOverlayPath: fileURLToPath(new URL('./material-library.overlay.yml', import.meta.url)),
