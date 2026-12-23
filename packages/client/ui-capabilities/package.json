@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-capabilities",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-rc.4",
   "description": "Built-in Skills and MCP manager for Settings (智界 product)",
   "publishConfig": {
     "access": "public"
