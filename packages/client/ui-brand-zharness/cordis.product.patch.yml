@@ -47,7 +47,7 @@
       name: '@deepseek-ai/dsh-llm-pi-ai/provider'
       config:
         provider: qwen
-        displayName: qwen3.8-flash-next
+        displayName: zhibian-3.8-flash-next
         apiKeyEnv: QWEN_API_KEY
         api: openai-completions
         baseURL: http://10.10.0.238:8000/v1
@@ -58,7 +58,7 @@
           maxTokensField: max_tokens
         models:
           - id: qwen3.8-flash-next
-            name: qwen3.8-flash-next
+            name: zhibian-3.8-flash-next
             # Server hard limit is 262144. 256000 displays as 256K and stays under that cap.
             contextWindow: 256000
             input: [text, image]

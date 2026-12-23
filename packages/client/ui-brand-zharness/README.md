@@ -13,7 +13,7 @@ This package occupies the sidebar brand slots and the blank-home mark with the p
 
 ## Model Experience
 
-None from this package's code. The product overlay names the bundled Qwen route and caps one request at 8 images. The composer admits at most 8 images in one message; further images stay out of the draft. Older turns or tool-read images can still push a request past 8. Past that, the route's adapter replaces the oldest image with placeholder text before sending.
+None from this package's code. The product overlay names the bundled Qwen route. The selector shows zhibian-3.8-flash-next, and requests still use the model id qwen3.8-flash-next. One request is capped at 8 images. The composer admits at most 8 images in one message; further images stay out of the draft. Older turns or tool-read images can still push a request past 8. Past that, the route's adapter replaces the oldest image with placeholder text before sending.
 
 #### KV Cache effect
 
