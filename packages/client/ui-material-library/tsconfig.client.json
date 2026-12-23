@@ -51,7 +51,7 @@
       "path": "../../util/text-search"
     },
     {
-      "path": "../../context/file-reference"
+      "path": "../../context/file-reference/tsconfig.client.json"
     },
     {
       "path": "../../api/session-controller/tsconfig.client.json"

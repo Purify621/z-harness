@@ -9,6 +9,7 @@
       "applicationVersion": "1.0.0",
       "version": "",
       "copyright": "",
+      "credits": "",
       "iconPath": "<app icon>"
     }
   },
@@ -22,6 +23,7 @@
       "applicationVersion": "1.0.0",
       "version": "",
       "copyright": "",
+      "credits": "",
       "iconPath": "<app icon>"
     }
   },
@@ -35,6 +37,7 @@
       "applicationVersion": "1.0.0",
       "version": "",
       "copyright": "",
+      "credits": "",
       "iconPath": "<app icon>"
     }
   },
@@ -48,6 +51,35 @@
       "applicationVersion": "1.0.0",
       "version": "",
       "copyright": "",
+      "credits": "",
+      "iconPath": "<app icon>"
+    }
+  },
+  "linux:zh-CN": {
+    "menu": [
+      { "label": "关于 DeepSeek Harness" },
+      { "type": "separator" }
+    ],
+    "options": {
+      "applicationName": "DeepSeek Harness",
+      "applicationVersion": "1.0.0",
+      "version": "",
+      "copyright": "",
+      "credits": "",
+      "iconPath": "<app icon>"
+    }
+  },
+  "linux:en-US": {
+    "menu": [
+      { "label": "About DeepSeek Harness" },
+      { "type": "separator" }
+    ],
+    "options": {
+      "applicationName": "DeepSeek Harness",
+      "applicationVersion": "1.0.0",
+      "version": "",
+      "copyright": "",
+      "credits": "",
       "iconPath": "<app icon>"
     }
   }

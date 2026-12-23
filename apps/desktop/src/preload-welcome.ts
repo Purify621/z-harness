@@ -1,6 +1,7 @@
 import type { AccountView, SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
 /** Localized welcome copy and write-only credential actions. */
 
+import { installLinuxCaption } from './linux-caption.ts'
 import { contextBridge, ipcRenderer } from 'electron'
 import { brandLocale, type ProductBrand } from './brand-locale.ts'
 import { resolveDesktopLocale } from './locale.ts'
@@ -19,6 +20,7 @@ const mark = welcomeArgument('mark')
 const productBrand: ProductBrand | undefined = displayName === undefined || slogan === undefined ? undefined : {
   displayName, slogan, packageName: '', executableName: '', appId: '', userDataName: '', officialName: 'DeepSeek Harness', logoPath: '',
 }
+if (process.platform === 'linux') installLinuxCaption(locale)
 const api: WelcomeApi = {
   ...brandLocale(resolveDesktopLocale(locale), productBrand),
   ...(mark === undefined ? {} : { brandMark: mark }),
