@@ -27,6 +27,7 @@ tmp/
 .claude/launch.json
 .claude/settings.json
 .vscode/
+.cursor/
 .DS_Store
 .idea
 mise.toml
@@ -57,3 +58,20 @@ native/system/test/bin/
 # Node heap snapshots and fatal-error reports that the source launchers write to the repository root.
 /Heap.*.heapsnapshot
 /report.*.json
+
+# tsc output emitted beside package sources. Hand-written JS entries and declaration files stay visible.
+packages/**/src/**/*.js
+packages/**/src/**/*.js.map
+packages/**/src/**/*.d.ts
+packages/**/src/**/*.d.ts.map
+!packages/client/ui-dockkit/src/index.js
+!packages/client/ui-primitives/src/index.js
+!packages/client/ui-slots/src/index.js
+!packages/**/src/**/css-modules.d.ts
+!packages/**/src/**/css.d.ts
+!packages/**/src/**/asset-imports.d.ts
+!packages/**/src/**/desktop-bridge.d.ts
+!packages/**/src/**/primitives.d.ts
+!packages/**/src/**/use-sync-external-store.d.ts
+!packages/**/src/**/ripgrep.d.ts
+!packages/**/src/**/turndown-plugin-gfm.d.ts
