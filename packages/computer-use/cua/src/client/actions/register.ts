@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
-import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { CuaActionRow, type CuaActionRowFace, type CuaHostView } from './ActionRow.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type CuaActionLocaleKey } from './locales.ts'
 import { readNativePlatforms } from '../native-provider.ts'
@@ -20,8 +20,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 /**
  * Show every `cua` call, issued directly or by a `cua_run_code` program, as a
  * localized action row. The row writes keys in the notation of the enabled
- * native provider's operating system, read from the plugin inventory when that
- * Remote is available and again after a reconnection. Rows use plain key names
+ * native provider's operating system, read from the plugin inventory when the
+ * first row subscribes and again after a reconnection. Rows use plain key names
  * until a read answers; a failed read keeps the last answer. Every registration
  * leaves with the caller's plugin fiber.
  * @param ctx Browser plugin context providing `slots` and `locale`.
@@ -29,6 +29,25 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export function registerCuaActionRows(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { en, zh, ja, es, fr, de, ru, pt }), 'cua-actions.dictionaries')
   const host = createSnapshotStore<CuaHostView>({ platform: null })
+  let observing = false
+  const cuaHost: CuaActionRowFace['hooks']['cuaHost'] = {
+    getSnapshot: () => host.getSnapshot(),
+    subscribe(listener) {
+      if (!observing) {
+        observing = true
+        observePlatform(ctx, host)
+      }
+      return host.subscribe(listener)
+    },
+  }
+  const face: CuaActionRowFace = { hooks: { cuaHost } }
+  ctx.slots.inject('tool.call.toolview', () => ctx.slots.register(
+    { name: 'tool.call.toolview', key: 'cua', locale: NS, inject: () => face }, CuaActionRow,
+  ))
+}
+
+/** Share the platform lookup across all rows for the lifetime of this plugin. */
+function observePlatform(ctx: Context, host: SnapshotStore<CuaHostView>): void {
   ctx.inject(['remote.pluginInventory'], (scope) => {
     let current = true
     scope.effect(() => () => { current = false })
@@ -43,8 +62,4 @@ export function registerCuaActionRows(ctx: Context): void {
     scope.on('connection/reset', refresh)
     refresh()
   })
-  const face: CuaActionRowFace = { hooks: { cuaHost: host } }
-  ctx.slots.inject('tool.call.toolview', () => ctx.slots.register(
-    { name: 'tool.call.toolview', key: 'cua', locale: NS, inject: () => face }, CuaActionRow,
-  ))
 }

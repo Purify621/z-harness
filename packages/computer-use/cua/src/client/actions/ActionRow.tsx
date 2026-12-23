@@ -4,7 +4,7 @@ import {
   DisclosureRow, IconCursorOutlineRegular, IconInspectOutlineRegular, IconKeyboardOutlineRegular, IconScreenshotOutlineRegular,
   IconSparkleRegular, IconWindowOutlineRegular, TextShimmer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { MessageImageLoader, MessageImageSource } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
@@ -22,7 +22,7 @@ export interface CuaHostView {
 
 /** Registrant-supplied observation behind the row's `useCuaHost` hook. */
 export interface CuaActionRowFace {
-  hooks: { cuaHost: SnapshotStore<CuaHostView> }
+  hooks: { cuaHost: ObservableSnapshot<CuaHostView> }
 }
 
 /** Keyed `cua` toolview props plus the action-row locale seat, the controlled computer's observation, and the image gallery Factory. */

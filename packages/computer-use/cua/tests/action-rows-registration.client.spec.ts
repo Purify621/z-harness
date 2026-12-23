@@ -64,7 +64,13 @@ it('follows the enabled native provider for the keyboard notation and keeps the 
     const fiber = ctx.plugin({ inject: ['remote', 'slots', 'locale'], apply: registerCuaActionRows })
     await fiber
     const host = hostOf(ctx)
+    ctx.emit('connection/reset')
+    expect(list).not.toHaveBeenCalled()
+    const stop = host.subscribe(() => {})
+    const stopSecond = host.subscribe(() => {})
     await vi.waitFor(() => { expect(host.getSnapshot().platform).toBe('macos') })
+    expect(list).toHaveBeenCalledOnce()
+    stopSecond()
 
     list.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'inventory unavailable', {}) })
     ctx.emit('connection/reset')
@@ -80,6 +86,7 @@ it('follows the enabled native provider for the keyboard notation and keeps the 
     let answer!: (value: Awaited<ReturnType<typeof list>>) => void
     list.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
     ctx.emit('connection/reset')
+    stop()
     await fiber.dispose()
     answer({ ok: true, value: { entries: [] } })
     await Promise.resolve()
@@ -94,7 +101,9 @@ it('uses plain key names when no native provider is enabled', async () => {
       .mockResolvedValue({ ok: true, value: { entries: [provider('mcp', true), provider('macos', false)] } })
     await ctx.plugin((scope) => { scope.provide('remote.pluginInventory', { list }) })
     await ctx.plugin({ inject: ['remote', 'slots', 'locale'], apply: registerCuaActionRows })
+    const stop = hostOf(ctx).subscribe(() => {})
     await vi.waitFor(() => { expect(list).toHaveBeenCalledOnce() })
+    stop()
     await Promise.resolve()
     expect(hostOf(ctx).getSnapshot()).toEqual({ platform: null })
   } finally { await ctx.fiber.dispose() }
