@@ -1,8 +1,9 @@
 /**
  * MCP server rows in the profile's own patch layer: one
  * `@deepseek-ai/dsh-mcp-client` row per server. The YAML document API keeps
- * foreign rows and comments intact across edits. Row changes need a dsh
- * restart to compose — callers surface that as a pending-restart notice.
+ * foreign rows and comments intact across edits. Callers recompose the
+ * running profile after a write; when that cannot run, they surface a
+ * pending-restart notice.
  *
  * The loader's patch grammar distinguishes creates from overrides: a bare
  * `- id: …` entry only overrides an existing row (target missing → skipped

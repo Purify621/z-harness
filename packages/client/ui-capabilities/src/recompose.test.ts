@@ -1,22 +1,17 @@
 /**
- * Recompose-contract tests: the CLI anchor scan finds the runtime entry from
- * the boot argv (desktop host CLI preferred over a plain dsh bin.js), and
- * recomposeProfile degrades to false — never throws — on hosts without the
- * anchored app-boot or the root context.
+ * Recompose-contract tests: live MCP apply goes through the HMR service,
+ * never through a Cordis `root` property, and degrades to false without
+ * throwing when HMR is absent or reconciliation fails.
  */
 
 import { describe, expect, it } from 'vitest'
-import { dshCliAnchor, recomposeProfile } from './recompose.ts'
+import { recomposeProfile } from './recompose.ts'
 import type { CapabilitiesHost } from './types.ts'
-
-const sep = process.platform === 'win32' ? '\\' : '/'
-const joinSep = (...parts: string[]): string => parts.join(sep)
 
 type HostLike = {
   webServer: unknown
   skills: unknown
   get?: (name: string) => unknown
-  root?: unknown
 }
 
 function stubHost(over: Partial<HostLike> = {}): CapabilitiesHost {
@@ -27,39 +22,89 @@ function stubHost(over: Partial<HostLike> = {}): CapabilitiesHost {
   } as unknown as CapabilitiesHost
 }
 
-describe('dshCliAnchor（运行时入口锚点）', () => {
-  it('prefers the desktop host CLI walking up from the argv script', () => {
-    const entryFile = `C:${sep}runtime${sep}dsh-desktop-host${sep}lib${sep}index.js`
-    const desktopCli = joinSep('C:', 'runtime', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')
-    const seen: string[] = []
-    const exists = (path: string): boolean => {
-      seen.push(path)
-      return path === entryFile || path === desktopCli
-    }
-    expect(dshCliAnchor(['node', entryFile], exists)).toBe(desktopCli)
-    expect(seen).toContain(desktopCli)
+function hmrStub(reconcile: () => Promise<{
+  warnings: readonly string[]
+  pending: readonly unknown[]
+  restartReason?: string
+}>): {
+  runExclusive: <T>(operation: () => Promise<T>) => Promise<T>
+  reconcileProfile: () => Promise<{
+    warnings: readonly string[]
+    pending: readonly unknown[]
+    restartReason?: string
+  }>
+} {
+  let exclusive = false
+  return {
+    runExclusive: async <T>(operation: () => Promise<T>): Promise<T> => {
+      exclusive = true
+      try {
+        return await operation()
+      } finally {
+        exclusive = false
+      }
+    },
+    reconcileProfile: () => {
+      if (!exclusive) return Promise.reject(new Error('HMR profile reconciliation must run inside runExclusive'))
+      return reconcile()
+    },
+  }
+}
+
+describe('recomposeProfile（在线重组）', () => {
+  it('is false without service access', async () => {
+    await expect(recomposeProfile(stubHost())).resolves.toBe(false)
   })
 
-  it('falls back to a dsh install bin.js', () => {
-    const entryFile = `D:${sep}tools${sep}dsh${sep}node_modules${sep}@deepseek-ai${sep}dsh-web-app${sep}lib${sep}index.js`
-    const cliEntry = joinSep('D:', 'tools', 'dsh', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
-    const exists = (path: string): boolean => path === entryFile || path === cliEntry
-    expect(dshCliAnchor(['node', entryFile], exists)).toBe(cliEntry)
-  })
-
-  it('returns undefined when no runtime entry is reachable', () => {
-    expect(dshCliAnchor(['node', `C:${sep}somewhere${sep}script.mjs`], () => false)).toBeUndefined()
-    expect(dshCliAnchor(['node'], () => true)).toBeUndefined()
-  })
-})
-
-describe('recomposeProfile（在线重组降级）', () => {
-  it('is false without a root context — never throws', async () => {
+  it('is false when HMR is absent', async () => {
     const host = stubHost({ get: () => undefined })
     await expect(recomposeProfile(host)).resolves.toBe(false)
   })
 
-  it('is false without service access too', async () => {
-    await expect(recomposeProfile(stubHost())).resolves.toBe(false)
+  it('does not read a Cordis root property', async () => {
+    const host = stubHost({ get: () => undefined })
+    Object.defineProperty(host, 'root', {
+      get() {
+        throw new Error('cannot get property "root" without inject')
+      },
+    })
+    await expect(recomposeProfile(host)).resolves.toBe(false)
+  })
+
+  it('asks HMR to reconcile the profile and reports a live apply', async () => {
+    let ran = false
+    const hmr = hmrStub(() => {
+      ran = true
+      return Promise.resolve({ warnings: [], pending: [] })
+    })
+    const host = stubHost({ get: name => (name === 'hmr' ? hmr : undefined) })
+    Object.defineProperty(host, 'root', {
+      get() {
+        throw new Error('cannot get property "root" without inject')
+      },
+    })
+    await expect(recomposeProfile(host)).resolves.toBe(true)
+    expect(ran).toBe(true)
+  })
+
+  it('is false when HMR reports that a restart is required', async () => {
+    const hmr = hmrStub(() => Promise.resolve({ warnings: [], pending: [], restartReason: 'package-moved' }))
+    const host = stubHost({ get: name => (name === 'hmr' ? hmr : undefined) })
+    await expect(recomposeProfile(host)).resolves.toBe(false)
+  })
+
+  it('is false when HMR leaves modules pending a restart', async () => {
+    const hmr = hmrStub(() => Promise.resolve({
+      warnings: [],
+      pending: [{ url: 'file:///tmp/x.js', reason: 'host-module' }],
+    }))
+    const host = stubHost({ get: name => (name === 'hmr' ? hmr : undefined) })
+    await expect(recomposeProfile(host)).resolves.toBe(false)
+  })
+
+  it('is false when HMR reconciliation throws', async () => {
+    const hmr = hmrStub(() => Promise.reject(new Error('candidate activation failed')))
+    const host = stubHost({ get: name => (name === 'hmr' ? hmr : undefined) })
+    await expect(recomposeProfile(host)).resolves.toBe(false)
   })
 })

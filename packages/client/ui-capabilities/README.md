@@ -1,6 +1,6 @@
 # @deepseek-ai/dsh-client-ui-capabilities
 
-智界产品内置的 Skills / MCP 管理页：Host 提供 `/dsh-plugin-capabilities/*` 路由，Client 挂到设置页的 `settings.section`（仅技能 / MCP 两个页签）。
+智界产品内置的 Skills / MCP 管理页：Host 提供 `/dsh-plugin-capabilities/*` 路由，Client 挂到设置页的 `settings.section`（仅技能 / MCP 两个页签）。MCP 行写入 patch 后，由 Host 的 `hmr.runExclusive()` 调用 `hmr.reconcileProfile()` 在线重组；没有 HMR 或重组要求重启时，页面提示重启后生效。
 
 产品侧由 `ui-brand-zharness` 的 `cordis.product.patch.yml` 插入，并禁用 `ui-plugin-manager`（侧栏「插件」与第三方插件安装入口一并隐藏）。操作反馈使用 Toast，不顶布局。
 
