@@ -1,5 +1,5 @@
 /** The account library and multi-file picker share filters and origin labels. */
-import { useCallback, useEffect, type DragEvent as ReactDragEvent, type KeyboardEvent, type MouseEvent, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, useMemo, useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { PropsLocale, PropsRuntime, PropsRenderFactories, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -132,7 +132,7 @@ function FileButton({
   const when = order === 'added' ? file.firstTime : file.time
   const date = order === 'modified' ? file.status?.modified : when
   const timeKey = order === 'name' ? 'time' : order
-  const onKeyDown = useCallback((event: KeyboardEvent<HTMLButtonElement>) => {
+  const onKeyDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (picking || (event.key !== ' ' && event.key !== 'Enter')) return
     event.preventDefault()
     if (event.repeat) return
