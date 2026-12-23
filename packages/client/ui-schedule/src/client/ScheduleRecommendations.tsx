@@ -3,18 +3,13 @@ import { useCallback, useId, type ReactNode } from 'react'
 import { Button, IconClockOutlineRegular, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TaskManagerKey } from './task-manager-locales.ts'
 import {
-  BranchGlyph, CalendarCheckGlyph, CloudSunGlyph, DumbbellGlyph, IssueGlyph, NewspaperGlyph, PluginCheckGlyph,
-  SunriseGlyph, type TileGlyphProps,
+  CalendarCheckGlyph, CloudSunGlyph, DumbbellGlyph, SunriseGlyph, type TileGlyphProps,
 } from './RecommendationArtwork.tsx'
 import css from './TaskManagerPage.module.css'
 
 const RECOMMENDATIONS = [
   { id: 'dailyBrief', Glyph: SunriseGlyph },
   { id: 'weeklyReview', Glyph: CalendarCheckGlyph },
-  { id: 'issueScan', Glyph: IssueGlyph },
-  { id: 'pluginCompat', Glyph: PluginCheckGlyph },
-  { id: 'topicTracking', Glyph: NewspaperGlyph },
-  { id: 'branchCleanup', Glyph: BranchGlyph },
   { id: 'weather', Glyph: CloudSunGlyph },
   { id: 'workout', Glyph: DumbbellGlyph },
 ] as const satisfies readonly { readonly id: string; readonly Glyph: (props: TileGlyphProps) => ReactNode }[]
