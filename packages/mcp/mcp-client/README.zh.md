@@ -9,6 +9,8 @@ kind: "package-reference"
 
 ## 概述
 
+未限定作用域的客户端按服务器名应答本地 `mcp/server-control` 查询。它报告 supervisor 状态，并支持一次独立的有界探测；stdio 服务器可能因此再启动一个进程。手动重试对失败或退避中的连接走串行凭据刷新路径。清理未完成时会阻止替换。
+
 `dsh-mcp-client` 让模型使用外部 MCP（Model Context Protocol）服务器的工具与资源。每台服务器配置一条记录；其工具使用 `mcp__github__create_issue` 这样的名称。默认不启用任何服务器。运行模型回合的随附 profile 提供[共享资源发现与读取](../mcp-resources/README.zh.md)。调用方作用域为空时，不添加 MCP 工具或提示词文本。服务器指令作为字面文本加入已记录的系统提示词；MCP 提示词模板不受支持。配置 `toolLoading: on-demand` 时，系统提示词列出这些工具，由各 agent 加载所需的工具。缓慢或崩溃的服务器可能延迟启动，或让调用失败直至恢复。
 
 ## 目录

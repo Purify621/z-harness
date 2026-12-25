@@ -48,15 +48,17 @@ const {
       await mockConnect.call(this)
     }
     close = mockClose
+    getServerVersion = () => undefined
     getServerCapabilities = (): object => ({ tools: {} })
     getInstructions(): string | undefined { return undefined }
     listResources = async () => ({ resources: [] })
+    request = mockListTools
     listTools = mockListTools
     callTool = mockCallTool
     ping = mockPing
-    constructor(_info: unknown, options: { listChanged: { tools: { onChanged: () => void } } }) {
+    constructor(_info: unknown, options: { listChanged?: { tools: { onChanged: () => void } } }) {
       instances.push(this)
-      mockSetNotificationHandler('notifications/tools/list_changed', options.listChanged.tools.onChanged)
+      if (options.listChanged) mockSetNotificationHandler('notifications/tools/list_changed', options.listChanged.tools.onChanged)
     }
   }
   const instances: MockClient[] = []
@@ -233,6 +235,18 @@ describe('reconnect supervisor', () => {
     mockCallTool.mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] })
     mockPing.mockResolvedValue({})
     ctx = await mountRegistry()
+  })
+
+  it('retries a failed server and probes its advertised tools separately', async () => {
+    mockConnect.mockRejectedValueOnce(new Error('offline'))
+    await apply(ctx, stdioConfig({ enabled: false }))
+    const lookup = () => ctx.bail('mcp/server-control', 'srv')
+    expect(ctx.bail('mcp/server-control', 'other')).toBeUndefined()
+    expect(lookup()?.status.state).toBe('failed')
+    expect(lookup()?.retry()).toBe(true)
+    await vi.waitFor(() => { expect(lookup()?.status.state).toBe('connected') })
+    expect(lookup()?.retry()).toBe(false)
+    expect(await lookup()?.probe(new AbortController().signal)).toMatchObject({ ok: true, toolNames: ['remote'], closeConfirmed: true })
   })
 
   it('keeps instructions withdrawn when disposal interrupts initial discovery', async () => {

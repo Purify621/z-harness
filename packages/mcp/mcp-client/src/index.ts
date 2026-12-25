@@ -5,6 +5,8 @@
  * @module @deepseek-ai/dsh-mcp-client
  */
 
+import { probeServer } from './probe.ts'
+import type { McpConnectionStatus, McpProbeResult } from './types.ts'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
@@ -35,6 +37,21 @@ export type { McpProbeOptions } from './probe.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'mcp-client'
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * Look up an unscoped server without exposing transport credentials.
+     * @mode bail
+     * @param name - registered server name.
+     */
+    'mcp/server-control'(name: string): {
+      status: McpConnectionStatus
+      probe(signal: AbortSignal): Promise<McpProbeResult>
+      retry(): boolean
+    } | undefined
+  }
+}
 
 /** Services required by this plugin. */
 export const inject = ['tools']
@@ -194,6 +211,18 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }, { global: true })
   ctx.effect(() => dispose, 'mcp-client.connection')
   registerServerContext(ctx, config.serverName, connection)
+  if (scopeOf(ctx) === undefined) {
+    const lifetime = new AbortController()
+    ctx.effect(() => () => lifetime.abort(), 'mcp-client.probe')
+    ctx.on('mcp/server-control', (name) => {
+      if (name !== config.serverName) return
+      return {
+        status: status.current(),
+        probe: signal => probeServer(ctx, config, { signal: AbortSignal.any([signal, lifetime.signal]) }),
+        retry: connection.retry,
+      }
+    })
+  }
 
   // Block plugin activation on the initial connection + tool discovery so
   // Cordis consumers observe the tools immediately after the fiber activates.

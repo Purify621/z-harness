@@ -9,6 +9,8 @@ English | [中文](README.zh.md)
 
 ## Summary
 
+An unscoped client answers the local `mcp/server-control` lookup by server name. It reports supervisor status and supports a separate bounded probe that can launch a second process for stdio servers. A manual retry uses the serialized credential refresh path for failed or backing-off connections. Incomplete cleanup blocks replacement.
+
 `dsh-mcp-client` lets the model use tools and resources from external Model Context Protocol (MCP) servers. Configure one server per entry; its tools use names such as `mcp__github__create_issue`. No server is enabled by default. Shipped profiles that run model turns provide [shared resource discovery and reading](../mcp-resources/README.md). An empty caller scope adds no MCP tools or prompt text. Server instructions join the logged system prompt as literal text; MCP prompt templates are unsupported. With `toolLoading: on-demand`, the system prompt lists the tools and each agent loads the ones it needs. Slow or crashed servers can delay startup or fail calls until recovery.
 
 ## Table of Contents

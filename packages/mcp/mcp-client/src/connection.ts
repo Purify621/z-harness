@@ -108,6 +108,8 @@ export interface ConnectionHandle extends ServerContext {
    * decides whether a failed startup is fatal via `failOnStartupError`.
    */
   ready: Promise<ConnectionOutcome>
+  /** Retry a stopped or backing-off connection through serialized credential refresh. */
+  retry(): boolean
   /**
    * Stop reconnection, cancel owned work, and unregister this server's tools.
    * Cleanup is bounded by `closeTimeoutMs`; incomplete cleanup is recorded in
@@ -320,7 +322,7 @@ export function startConnection(
 
   function isStopped(): boolean { return disposed || closureFailure !== undefined }
 
-  function requestCredentialRefresh(): void {
+  function requestCredentialRefresh(force = false): void {
     if (isStopped()) return
     credentialsDirty = true
     checkingCredentials ??= (async () => {
@@ -332,7 +334,8 @@ export function startConnection(
           if (!(error instanceof MissingTemplateValue) && !(error instanceof McpAuthorizationRequired)) throw error
         }
         const nextValue = next === undefined ? {} : { config: next.config, ...next.grant === undefined ? {} : { grantId: next.grant.id } }
-        if (disposed || bindingValue !== undefined && deepEqualJson(nextValue, bindingValue)) continue
+        if (disposed || (!force && bindingValue !== undefined && deepEqualJson(nextValue, bindingValue))) continue
+        force = false
         stopTimers()
         const record = current
         const attempt = settling
@@ -485,6 +488,12 @@ export function startConnection(
 
   return {
     ready: readiness.promise,
+    retry() {
+      const state = status.current().state
+      if (isStopped() || checkingCredentials !== undefined || (state !== 'failed' && state !== 'reconnecting')) return false
+      requestCredentialRefresh(true)
+      return true
+    },
     instructions: () => serverInstructions,
     resources: {
       async request(request, exec): Promise<JsonValue> {
