@@ -1,0 +1,21 @@
+# 智变系统内置能力
+
+`capabilities.json` 中的 `enabled` 决定模块是否参与构建和启动。启用的模块位于同名目录下，`manifest.json` 中的 `id` 与目录名一致。清单包括名称、版本和至少一种能力。可只提供 `skills` 或 `mcp`，也可以同时提供两种。
+
+| 模块 | 服务名 | 技能数 | 服务路径 |
+| --- | --- | ---: | --- |
+| 成本中心 | cos-cost | 7 | 18008/mcp |
+| 供应链 | cos-sc | 27 | 18009/mcp |
+| 产品模块 | cos-product | 1 | 18010/mcp |
+
+## 新增或更新
+
+1. 将业务项目的 `skills` 目录复制到对应模块，保留每个技能的 `SKILL.md`、`agents/openai.yaml` 和参考文档。`openai.yaml` 提供中文 `display_name` 和 `kind`（`query`、`analysis` 或 `write`）。`SKILL.md` 应填写 `whenToUse`。目录名与技能名一致，技能名称在启用模块间唯一。本版只收录 Markdown 和 YAML 普通文件。不要复制项目根目录、部署文件、令牌、客户数据或数据库配置。
+2. 参照 [成本中心清单](cos-cost/manifest.json) 配置模块。技能目录使用 `./skills` 并启用自动发现。服务器使用 Streamable HTTP，`endpoint` 引用 [services.json](../services.json) 的 `mcpEndpoints` 键。每个服务名须唯一。`toolLoading` 可选 `on-demand` 或 `eager`。
+3. 在总清单登记模块。更新模块版本和分发测试中的预期数量。执行 `pnpm --dir packages/client/ui-capabilities bundle` 校验清单，执行 `pnpm --dir packages/client/ui-capabilities test:host` 检查分发内容，再通过仓库根目录的 `zharness.ps1 pack` 打包。安装包使用仓库中的资源快照，不读取开发机的外部项目。
+
+## 运行与升级
+
+桌面端从安装资源的 `brand/capabilities` 加载，开发态使用仓库的品牌目录。设置页中的「智变系统」来源支持查看、停用和复制为个人技能，无法直接改写模块，也不打开内置技能目录。个人副本使用带 `-personal` 后缀的新名称，避免被同名内置技能覆盖，并改写副本中对该技能自身的 `$` 调用引用。禁用偏好按模块及技能名、服务器名保存在本机配置目录。用户已有同名 MCP 时优先使用手动配置，包括已停用的配置。删除手动配置后，内置服务在配置重载或重启时恢复。内置 MCP 启动超时 8 秒，最多重连 3 次；预算用尽后每 30 秒再试一次，页面可立即重连。
+
+MCP 使用登录凭据引用 `${credential:COS_TOKEN}`，缺少凭据时等待登录。部署方应限制服务地址的修改权限。当前配置为内网 HTTP，令牌和业务内容均未经 TLS 加密。上线前建议配置可信 HTTPS 地址。技能说明不授予业务权限，写操作仍须遵守服务端授权、预检和确认要求。

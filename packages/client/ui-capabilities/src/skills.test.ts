@@ -1,8 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync, mkdirSync } from 'node:fs'
+import { mountPolicy } from './policy.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { deleteSkill, serializeSkill, setSkillPolicy, updateSkillFile, validateSkillInput, writeSkill, type SkillInput } from './skills.ts'
+import { copySkillDirectory, deleteSkill, personalCopyName, serializeSkill, updateSkillFile, validateSkillInput, writeSkill, type SkillInput } from './skills.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-caps-skills-'))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
@@ -93,48 +94,43 @@ describe('writeSkill / deleteSkill', () => {
     expect(deleteSkill('..', root)).toBe(false)
     expect(existsSync(join(root, 'skills', 'flat.txt'))).toBe(true)
   })
+  it('copies a built-in skill into the user root once', () => {
+    const source = join(root, 'builtin', 'copied-skill')
+    mkdirSync(source, { recursive: true })
+    writeFileSync(join(source, 'SKILL.md'), '---\nname: copied-skill\ndescription: d\n---\n\nUse $copied-skill, then $copied-skill-extra and $other-skill.\n')
+    mkdirSync(join(source, 'agents'), { recursive: true })
+    writeFileSync(join(source, 'agents', 'openai.yaml'), 'interface:\n  default_prompt: "Use $copied-skill"\n')
+    expect(personalCopyName('copied-skill', root)).toBe('copied-skill-personal')
+    expect(copySkillDirectory(source, 'copied-skill-personal', root)).toBe(join(root, 'skills', 'copied-skill-personal'))
+    const copied = readFileSync(join(root, 'skills', 'copied-skill-personal', 'SKILL.md'), 'utf8')
+    expect(copied).toContain('name: copied-skill-personal')
+    expect(copied).toContain('Use $copied-skill-personal, then $copied-skill-extra and $other-skill.')
+    expect(readFileSync(join(root, 'skills', 'copied-skill-personal', 'agents', 'openai.yaml'), 'utf8')).toContain('Use $copied-skill-personal')
+    expect(personalCopyName('copied-skill', root)).toBe('copied-skill-personal-2')
+    expect(() => copySkillDirectory(source, 'copied-skill-personal', root)).toThrow(/already exists/)
+  })
 })
 
-describe('setSkillPolicy', () => {
-  const file = join(root, 'policy', 'SKILL.md')
-  const original = '---\nname: pol\ndescription: "A skill"\nwhenToUse: "later"\nlicense: MIT\n---\n\nBody stays.\n'
-
-  it('disables by adding both keys and keeps everything else byte-for-byte', () => {
-    mkdirSync(join(root, 'policy'), { recursive: true })
-    writeFileSync(file, original)
-    setSkillPolicy(file, false)
-    const text = readFileSync(file, 'utf8')
-    expect(text).toContain('disable-model-invocation: true')
-    expect(text).toContain('user-invocable: false')
-    expect(text).toContain('name: pol')
-    expect(text).toContain('whenToUse: "later"')
-    expect(text).toContain('license: MIT')
-    expect(text).toContain('Body stays.')
-    // Idempotent: disabling twice does not duplicate the keys.
-    setSkillPolicy(file, false)
-    expect(readFileSync(file, 'utf8').match(/disable-model-invocation/g)).toHaveLength(1)
-  })
-
-  it('re-enables by removing both keys', () => {
-    setSkillPolicy(file, true)
-    const text = readFileSync(file, 'utf8')
-    expect(text).not.toContain('disable-model-invocation')
-    expect(text).not.toContain('user-invocable')
-    expect(text).toContain('license: MIT')
-    expect(text).toContain('Body stays.')
-  })
-
-  it('preserves CRLF files and rejects frontmatter-less files', () => {
-    const crlf = join(root, 'policy-crlf', 'SKILL.md')
-    mkdirSync(join(root, 'policy-crlf'), { recursive: true })
-    writeFileSync(crlf, '---\r\nname: crlf\r\ndescription: d\r\n---\r\n\r\nbody\r\n')
-    setSkillPolicy(crlf, false)
-    const text = readFileSync(crlf, 'utf8')
-    expect(text).toContain('disable-model-invocation: true\r')
-    expect(text).toContain('user-invocable: false\r')
-
-    const bare = join(root, 'policy-bare.md')
-    writeFileSync(bare, 'no frontmatter here')
-    expect(() => setSkillPolicy(bare, false)).toThrow(/frontmatter/)
-  })
+it('persists local restrictions across mounts without rewriting the source', () => {
+  const file = join(root, 'external.md')
+  writeFileSync(file, 'original')
+  const active = new Set<ReadonlySet<string>>()
+  const skills = {
+    list: async () => [],
+    get: async () => undefined,
+    registerDisabledFiles(files: ReadonlySet<string>) {
+      active.add(files)
+      return () => active.delete(files)
+    },
+  }
+  const first = mountPolicy(skills, root)
+  first.set([file], false)
+  first.dispose()
+  expect(active.size).toBe(0)
+  const second = mountPolicy(skills, root)
+  expect([...active][0]?.has(file)).toBe(true)
+  second.set([file], true)
+  expect([...active][0]?.has(file)).toBe(false)
+  expect(readFileSync(file, 'utf8')).toBe('original')
+  second.dispose()
 })

@@ -1,0 +1,5 @@
+interface:
+  display_name: "仓储ERP操作控制"
+  short_description: "按准备、展示、确认、执行流程安全处理单步ERP状态变更"
+  default_prompt: "使用 $warehouse-erp-control-template 准备指定入库单的ERP操作计划。"
+  kind: write

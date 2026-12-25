@@ -1,0 +1,5 @@
+interface:
+  display_name: "采购每日工作台"
+  short_description: "汇总采购员今日待办，包括逾期跟进、到货风险、已审核未送货、任务池未转采购、履约卡点和数据质量"
+  default_prompt: "使用 $purchase-daily-workbench 汇总我今天的采购待办。"
+  kind: query

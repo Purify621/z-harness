@@ -170,10 +170,11 @@ describe.skipIf(process.env.DSH_DESKTOP_PLUGIN_SMOKE !== '1' || !guard || !nodeO
     }
     expect(repoSeen).toBe(true)
 
-    // 7. Policy toggle flips the invocation flags through the watched file.
+    // 7. Disabling a skill leaves the shared file intact.
+    const original = readFileSync(join(repoDir, 'repo-skill', 'SKILL.md'), 'utf8')
     const policyOff = await post('/dsh-plugin-capabilities/skill/policy', { name: 'repo-skill', enabled: false })
     expect(policyOff.status).toBe(200)
-    expect(readFileSync(join(repoDir, 'repo-skill', 'SKILL.md'), 'utf8')).toContain('disable-model-invocation: true')
+    expect(readFileSync(join(repoDir, 'repo-skill', 'SKILL.md'), 'utf8')).toBe(original)
     let policySeen = false
     for (let tick = 0; tick < 10 && !policySeen; tick++) {
       await new Promise(resolve => setTimeout(resolve, 1000))

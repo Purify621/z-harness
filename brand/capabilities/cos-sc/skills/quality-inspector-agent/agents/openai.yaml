@@ -1,0 +1,5 @@
+interface:
+  display_name: "质量检验"
+  short_description: "处理已启批未质检待办、来料检验、样品检验通知和小批量试用报告"
+  default_prompt: "使用 $quality-inspector-agent 列出当前待检批次。"
+  kind: write

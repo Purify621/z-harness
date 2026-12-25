@@ -1,4 +1,9 @@
 {
+  "mcpEndpoints": {
+    "cos-cost": "http://10.10.0.233:18008/mcp",
+    "cos-sc": "http://10.10.0.233:18009/mcp",
+    "cos-product": "http://10.10.0.233:18010/mcp"
+  },
   "cosOrigin": "http://10.10.0.231:30000",
   "cosWebOrigin": "http://10.10.0.231:3008",
   "qwenApiKey": "sk-9e0EA7FHMZedIUjviiR1RGi5Ex0rjwFY"

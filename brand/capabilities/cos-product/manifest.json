@@ -1,0 +1,21 @@
+{
+  "id": "cos-product",
+  "name": "产品模块",
+  "version": "1.0.0",
+  "mcp": [
+    {
+      "serverName": "cos-product",
+      "transport": "streamable-http",
+      "endpoint": "cos-product",
+      "headers": {
+        "Authorization": "${credential:COS_TOKEN}"
+      },
+      "expandTemplates": true,
+      "toolLoading": "on-demand"
+    }
+  ],
+  "skills": {
+    "directory": "./skills",
+    "autoDiscover": true
+  }
+}

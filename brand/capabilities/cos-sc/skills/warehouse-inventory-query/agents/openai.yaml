@@ -1,0 +1,5 @@
+interface:
+  display_name: "仓库库存查询"
+  short_description: "按仓库编码与物料名称关键词模糊查询库存汇总、占用数量和可用数量"
+  default_prompt: "使用 $warehouse-inventory-query 查询 F0 仓库下名称包含紧固件的库存。"
+  kind: query

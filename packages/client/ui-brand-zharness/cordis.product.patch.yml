@@ -17,6 +17,8 @@
 - insert:
     - id: ui-capabilities
       name: '@deepseek-ai/dsh-client-ui-capabilities'
+      config:
+        product: true
     - id: ui-material-library
       disabled: !!js "!process.env.DSH_ZJH_USER_ID || process.env.DSH_ZJH_USER_ID === 'signed-out'"
       name: '@deepseek-ai/dsh-client-ui-material-library'

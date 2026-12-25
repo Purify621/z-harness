@@ -17,7 +17,7 @@ function readFrontmatter(path: string): { name?: unknown; description?: unknown 
   const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)
   expect(match, `${path} has YAML frontmatter`).toBeDefined()
   const body = match?.[1]
-  expect(body, `${path} frontmatter body`).toBeDefined()
+  if (body === undefined) throw new Error(`Missing frontmatter in ${path}`)
   return parse(body) as { name?: unknown; description?: unknown }
 }
 

@@ -35,6 +35,7 @@ interface CapabilitiesClientContext {
 
 /** Props the Settings shell passes to a `settings.section` entry. */
 export interface CapabilitiesSectionProps {
+  readonly leaveGuard?: { current: ((leave: () => void) => void) | null } | undefined
   readonly close: () => void
   readonly t: Translate
 }
@@ -53,7 +54,7 @@ const post = (path: string, body: unknown): Promise<unknown> =>
 export const name = '@deepseek-ai/dsh-client-ui-capabilities'
 export const inject = ['slots', 'locale']
 
-export interface SkillBody { content: string }
+export interface SkillBody { content: string; preview: string }
 
 /** One foreign-agent server from the import scan. */
 export interface ImportedServerView {
@@ -109,9 +110,11 @@ export function apply(ctx: CapabilitiesClientContext): void {
       fetchJson<SkillBody>(`/dsh-plugin-capabilities/skill?name=${encodeURIComponent(name)}${wsQuery(options?.workspace)}`),
     save: (input: unknown) => post('/dsh-plugin-capabilities/skill/save', input) as Promise<{ ok: boolean }>,
     remove: (name: string) => post('/dsh-plugin-capabilities/skill/delete', { name }) as Promise<{ ok: boolean }>,
-    policy: (name: string, enabled: boolean, options?: { workspace?: string }) =>
-      post('/dsh-plugin-capabilities/skill/policy', { name, enabled, ...(options?.workspace ? { workspace: options.workspace } : {}) }) as Promise<{ ok: boolean }>,
+    policy: (names: string[], enabled: boolean, options?: { workspace?: string }) =>
+      post('/dsh-plugin-capabilities/skill/policy', { names, enabled, ...(options?.workspace ? { workspace: options.workspace } : {}) }) as Promise<{ ok: boolean }>,
     open: (target: OpenTarget) => post('/dsh-plugin-capabilities/open', target) as Promise<{ ok: boolean }>,
+    copy: (name: string, options?: { workspace?: string }) =>
+      post('/dsh-plugin-capabilities/skill/copy', { name, ...(options?.workspace ? { workspace: options.workspace } : {}) }) as Promise<{ ok: boolean; name: string }>,
     roots: () => fetchJson<{ roots: RootRowView[] }>('/dsh-plugin-capabilities/roots'),
     addRoot: (input: { kind: 'local' | 'git'; path?: string; url?: string }) =>
       post('/dsh-plugin-capabilities/roots/add', input) as Promise<{ ok: boolean; root: RootRowView }>,
@@ -126,6 +129,7 @@ export function apply(ctx: CapabilitiesClientContext): void {
     toggle: (id: string, disabled: boolean, scope: McpScope) =>
       post('/dsh-plugin-capabilities/mcp/toggle', { id, disabled, scope }) as Promise<{ ok: boolean; applied?: boolean; restartNeeded?: boolean }>,
     remove: (id: string, scope: McpScope) => post('/dsh-plugin-capabilities/mcp/remove', { id, scope }) as Promise<{ ok: boolean; applied?: boolean; restartNeeded?: boolean }>,
+    retry: (id: string, scope: McpScope) => post('/dsh-plugin-capabilities/mcp/check', { id, scope, retry: true }) as Promise<{ ok: boolean }>,
     check: (id: string, scope: McpScope) => post('/dsh-plugin-capabilities/mcp/check', { id, scope }) as Promise<{ ok: boolean; detail?: string }>,
     copy: (id: string, scope: McpScope, toScope: McpScope) =>
       post('/dsh-plugin-capabilities/mcp/copy', { id, scope, toScope }) as Promise<{ ok: boolean; id: string; applied?: boolean; restartNeeded?: boolean }>,
@@ -146,12 +150,14 @@ export function apply(ctx: CapabilitiesClientContext): void {
     order: 15,
     label: () => t('sectionNav'),
     locale: NS,
-  }, (_props: CapabilitiesSectionProps) => h(CapabilitiesSection, {
+  }, (props: CapabilitiesSectionProps) => h(CapabilitiesSection, {
+    leaveGuard: props.leaveGuard,
     t,
     skills: skillsInjected,
     mcp: mcpInjected,
   }))), 'ui-capabilities: settings.section')
 }
+
 
 /** One skill inside a market repository's inventory, as the browser sees it. */
 export interface MarketSkillItemView {

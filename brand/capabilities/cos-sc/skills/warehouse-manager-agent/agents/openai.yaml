@@ -1,0 +1,5 @@
+interface:
+  display_name: "仓储治理"
+  short_description: "仓储积压、库存流水与批次占用异常风险的只读治理工作流"
+  default_prompt: "使用 $warehouse-manager-agent 生成仓储积压、库存一致性和批次占用风险简报。"
+  kind: analysis

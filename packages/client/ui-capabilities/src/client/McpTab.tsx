@@ -2,17 +2,22 @@
  * (profile + global). Mutations rewrite the target patch; live apply flashes
  * a toast, while a pending restart keeps a sticky banner for the action. */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { Button, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Choice } from './Choice.tsx'
 import { FeedbackToast, useFeedback } from './FeedbackToast.tsx'
 import { IconApi, IconRefresh } from './icons.ts'
-import type { ImportedServerView, Translate } from './index.ts'
+import { mcpErrorKey, retryWaitSeconds } from './mcp-error.ts'
+import type { CapabilitiesSectionProps, ImportedServerView, Translate } from './index.ts'
 
 /** Which patch layer a row lives in. */
 export type McpScope = 'global' | 'profile'
 
 export interface McpRow {
+  product?: boolean
+  module?: { name: string; version: string }
+  skillCount?: number
   id: string
   serverName: string
   transport: 'stdio' | 'streamable-http'
@@ -20,6 +25,15 @@ export interface McpRow {
   scope: McpScope
   /** Profile rows only: a global row with the same id composes after this one and wins. */
   shadowed?: boolean
+  runtime?: {
+    state: string
+    toolCount?: number
+    lastError?: string
+    reason?: string
+    attempt?: number
+    maxAttempts?: number
+    nextRetryAtMs?: number
+  }
   command?: string
   args?: string[]
   env?: Record<string, string>
@@ -28,12 +42,20 @@ export interface McpRow {
   headers?: Record<string, string>
 }
 
+interface CheckResult {
+  ok: boolean
+  detail?: string
+  tools?: string[]
+  truncated?: boolean
+}
+
 export interface McpInjected {
+  retry(id: string, scope: McpScope): Promise<{ ok: boolean }>
   list(): Promise<{ servers: McpRow[]; globalError?: string }>
   save(input: Record<string, unknown>): Promise<{ ok: boolean; id: string; applied?: boolean; restartNeeded?: boolean }>
   toggle(id: string, disabled: boolean, scope: McpScope): Promise<{ ok: boolean; applied?: boolean; restartNeeded?: boolean }>
   remove(id: string, scope: McpScope): Promise<{ ok: boolean; applied?: boolean; restartNeeded?: boolean }>
-  check(id: string, scope: McpScope): Promise<{ ok: boolean; detail?: string }>
+  check(id: string, scope: McpScope): Promise<CheckResult>
   copy(id: string, scope: McpScope, toScope: McpScope): Promise<{ ok: boolean; id: string; applied?: boolean; restartNeeded?: boolean }>
   scanImport(): Promise<{ servers: ImportedServerView[]; existing: string[] }>
   applyImport(
@@ -157,20 +179,22 @@ export function mcpRowYaml(input: {
   return lines.join('\n')
 }
 
-/** The equivalent mcpServers JSON a foreign config or docs page would show. */
+/**
+ * @param transport Connection method selected in the editor.
+ * @returns A single pasteable server with a placeholder path or URL.
+ */
 export function mcpJsonExample(transport: 'stdio' | 'streamable-http'): string {
-  const entry = transport === 'stdio'
-    ? {
-      command: 'npx',
-      args: ['-y', '@example/mcp-server'],
-      env: { API_KEY: 'value' },
-    }
-    : {
-      type: 'http',
-      url: 'https://example.com/mcp',
-      headers: { Authorization: 'Bearer <token>' },
-    }
-  return JSON.stringify({ mcpServers: { 'server-name': entry } }, null, 2)
+  return transport === 'stdio'
+    ? `{
+  "name": "local-tools",
+  "command": "node",
+  "args": ["D:/MCP/server.js"]
+}`
+    : `{
+  "name": "remote-tools",
+  "type": "http",
+  "url": "https://example.com/mcp"
+}`
 }
 
 /** Fields parsed out of a pasted MCP JSON config (any common shape). */
@@ -185,7 +209,7 @@ export interface ParsedMcpJson {
 }
 
 /** Parse one MCP server from pasted JSON: a bare entry, a dsh row, or a
- *  `{"mcpServers": {…}}` wrapper (first entry wins). Returns the reason on bad input. */
+ *  `{"mcpServers": {…}}` wrapper with one entry. Returns the reason on bad input. */
 export function parseMcpJson(text: string): ParsedMcpJson | { error: string } {
   let parsed: unknown
   try {
@@ -198,6 +222,7 @@ export function parseMcpJson(text: string): ParsedMcpJson | { error: string } {
   let nameFromWrapper: string | undefined
   const wrapped = record.mcpServers ?? record.mcp_servers ?? record.servers
   if (typeof wrapped === 'object' && wrapped !== null && !Array.isArray(wrapped)) {
+    if (Object.keys(wrapped).length > 1) return { error: 'singleServer' }
     const first = Object.entries(wrapped as Record<string, unknown>)[0]
     if (first === undefined) return { error: 'mcpServers object is empty' }
     nameFromWrapper = first[0]
@@ -213,7 +238,7 @@ export function parseMcpJson(text: string): ParsedMcpJson | { error: string } {
     return Object.keys(out).length > 0 ? out : undefined
   }
   const args = Array.isArray(record.args) && record.args.every(entry => typeof entry === 'string')
-    ? record.args as string[]
+    ? record.args
     : undefined
   const command = typeof record.command === 'string' ? record.command : undefined
   const url = typeof record.url === 'string' ? record.url : undefined
@@ -240,55 +265,98 @@ export function parseMcpJson(text: string): ParsedMcpJson | { error: string } {
   }
 }
 
+function runtimeState(row: McpRow): string {
+  if (row.disabled) return 'disabled'
+  if (row.shadowed) return 'shadowed'
+  return row.runtime?.state ?? 'unavailable'
+}
+
+function addressOf(row: McpRow): string {
+  return row.transport === 'stdio' ? `${row.command ?? ''} ${(row.args ?? []).join(' ')}`.trim() : row.url ?? ''
+}
+
+function hostOf(url: string | undefined): string {
+  if (!url) return ''
+  try { return new URL(url).host + new URL(url).pathname } catch { return url }
+}
+
 /** One MCP server card; Button handlers stay stable via useCallback. */
 function McpServerCard(props: {
   row: McpRow
   t: Translate
   busy: boolean
-  check: { ok: boolean; detail?: string } | 'busy' | undefined
+  now: number
+  check: CheckResult | 'busy' | undefined
+  onRetry: (row: McpRow) => void
   onCheck: (row: McpRow) => void
   onCopy: (row: McpRow) => void
   onToggle: (row: McpRow) => void
   onEdit: (row: McpRow) => void
   onDelete: (row: McpRow) => void
 }): ReactElement {
-  const { row, t, busy, check, onCheck, onCopy, onToggle, onEdit, onDelete } = props
+  const { row, t, busy, now, check, onRetry, onCheck, onCopy, onToggle, onEdit, onDelete } = props
+  const runtime = row.runtime
+  const state = runtimeState(row)
   const checkClick = useCallback((): void => { onCheck(row) }, [onCheck, row])
   const copyClick = useCallback((): void => { onCopy(row) }, [onCopy, row])
   const toggleClick = useCallback((): void => { onToggle(row) }, [onToggle, row])
   const editClick = useCallback((): void => { onEdit(row) }, [onEdit, row])
   const deleteClick = useCallback((): void => { onDelete(row) }, [onDelete, row])
+  const retryClick = useCallback((): void => { onRetry(row) }, [onRetry, row])
+  const errorText = runtime?.lastError
+  const wait = retryWaitSeconds(runtime?.nextRetryAtMs, now)
+  const title = row.product ? (row.module?.name ?? row.serverName) : row.serverName
+  const statusLabel = state === 'reconnecting' && runtime?.attempt !== undefined && runtime.maxAttempts !== undefined
+    ? t('reconnectProgress').replace('{attempt}', String(runtime.attempt)).replace('{max}', String(runtime.maxAttempts))
+    : t('runtime-' + state) + (runtime?.toolCount !== undefined ? ' · ' + runtime.toolCount + ' ' + t('tools') : '')
+  const address = row.product ? `${row.serverName} · ${hostOf(row.url)}` : addressOf(row)
+  const source = row.product ? t('sourceProduct') : row.scope === 'global' ? t('scopeGlobal') : t('scopeProfile')
   return (
-    <li className="dpc-card">
-      <div className="dpc-cardTop">
-        <strong className="dpc-cardTitle" title={row.id}>{row.serverName}</strong>
-        <span className="dpc-tag" data-kind={row.scope === 'global' ? 'source' : undefined}>{row.scope === 'global' ? t('scopeGlobal') : t('scopeProfile')}</span>
-        <span className="dpc-tag">{row.transport}</span>
-        <span className="dpc-tag" data-kind={row.disabled ? 'off' : undefined}>{row.disabled ? t('disabled') : t('enabled')}</span>
+    <li className="dpc-card dpc-mcp">
+      <strong className="dpc-cardTitle dpc-mcpName" title={title}>{title}</strong>
+      <div className="dpc-mcpMeta">
+        <span className="dpc-tag dpc-mcpSource" data-kind={row.product || row.scope === 'global' ? 'source' : undefined}
+          title={source}>{source}</span>
+        <span className="dpc-mcpSkills">{row.product ? `${t('relatedSkills')} ${row.skillCount}` : ''}</span>
       </div>
-      <p className="dpc-cardDesc">
-        {row.transport === 'stdio' ? `${row.command ?? ''} ${(row.args ?? []).join(' ')}` : row.url ?? ''}
-      </p>
-      {row.shadowed === true && <p className="dpc-formError">{t('shadowedByGlobal')}</p>}
-      {check === 'busy' && <p className="dpc-cardDesc">{t('checkRunning')}</p>}
-      {check !== undefined && check !== 'busy' && (
-        <p className={check.ok ? 'dpc-cardDesc' : 'dpc-formError'}>
-          {check.ok ? `✓ ${t('checkOk')}` : `✗ ${t('checkFail')}`}
-          {check.detail !== undefined && ` · ${check.detail}`}
-        </p>
-      )}
-      <div className="dpc-cardActions">
-        <Button variant="ghost" size="sm" disabled={busy} onClick={checkClick}>{t('checkLabel')}</Button>
-        <Button variant="ghost" size="sm" disabled={busy} title={t('copyToOther')} onClick={copyClick}>{t('copyAction')}</Button>
+      <span className="dpc-tag dpc-mcpStatus" data-state={state}>{statusLabel}</span>
+      <p className="dpc-cardDesc dpc-mcpAddr" title={address}>{address}</p>
+      <div className="dpc-cardActions dpc-mcpActions">
+        {state === 'reconnecting' && runtime?.reason !== 'unclosed-generation' &&
+          <Button variant="outline" size="sm" disabled={busy} onClick={retryClick}>{t('retryNow')}</Button>}
+        {state === 'failed' && runtime?.reason !== 'unclosed-generation' &&
+          <Button variant="outline" size="sm" disabled={busy} onClick={retryClick}>{t('retryMcp')}</Button>}
+        {(state === 'connected' || state === 'failed') &&
+          <Button variant="ghost" size="sm" disabled={busy || !runtime || check === 'busy'} title={t('probeHint')} onClick={checkClick}>{t('checkLabel')}</Button>}
+        {!row.product && <Button variant="ghost" size="sm" disabled={busy} title={t('copyToOther')} onClick={copyClick}>{t('copyAction')}</Button>}
         <Button variant="ghost" size="sm" disabled={busy} onClick={toggleClick}>{row.disabled ? t('enableAction') : t('disableAction')}</Button>
-        <Button variant="ghost" size="sm" disabled={busy} onClick={editClick}>{t('edit')}</Button>
-        <Button variant="ghost" size="sm" disabled={busy} onClick={deleteClick}>{t('delete')}</Button>
+        {!row.product && <Button variant="ghost" size="sm" disabled={busy} onClick={editClick}>{t('edit')}</Button>}
+        {!row.product && <Button variant="ghost" size="sm" disabled={busy} onClick={deleteClick}>{t('delete')}</Button>}
       </div>
+      {state === 'reconnecting' && wait > 0 && <p className="dpc-intro">{t(mcpErrorKey(errorText))} {t('reconnectWait').replace('{seconds}', String(wait))}</p>}
+      {state === 'failed' && <p className="dpc-formError">{t(mcpErrorKey(errorText))}{runtime?.reason === 'gave-up' ? ' ' + t('reconnectGaveUp') : ''}</p>}
+      {(state === 'failed' || state === 'reconnecting') && errorText && <details className="dpc-formError"><summary>{t('viewDetails')}</summary>
+        {row.url && <p>{t('checkAddress')} {hostOf(row.url)}</p>}
+        <p>{t('checkHint')}</p>
+        <p>{errorText}</p>
+      </details>}
+      {row.shadowed === true && <p className="dpc-formError">{t(row.product ? 'productConflict' : 'shadowedByGlobal')}</p>}
+      {check && <div className="dpc-result" role="status">
+        {check === 'busy' && t('checkRunning')}
+        {check !== 'busy' && <>
+          <span className={check.ok ? 'dpc-intro' : 'dpc-formError'}>{check.ok ? t('checkOk') : t(mcpErrorKey(check.detail))}</span>
+          {check.detail && !check.ok && <details><summary>{t('viewDetails')}</summary>{check.detail}</details>}
+          {check.tools && <details>
+            <summary>{t('advertisedTools')} ({check.tools.length}{check.truncated && '+'})</summary>
+            <ul>{check.tools.map(name => <li key={name}>{name}</li>)}</ul>
+          </details>}
+        </>}
+      </div>}
     </li>
   )
 }
 
-export function McpTab(props: { t: Translate; injected: McpInjected }): ReactElement {
+export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?: CapabilitiesSectionProps['leaveGuard'] }): ReactElement {
   const { t, injected } = props
   const [servers, setServers] = useState<McpRow[] | null>(null)
   const [editor, setEditor] = useState<EditorState | null>(null)
@@ -302,17 +370,39 @@ export function McpTab(props: { t: Translate; injected: McpInjected }): ReactEle
   const { feedback, show, clear } = useFeedback()
   const [formError, setFormError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
+  const [pasting, setPasting] = useState(true)
   const [pasteJson, setPasteJson] = useState('')
   const [pasteError, setPasteError] = useState<string | null>(null)
   /** Connectivity probes keyed by `${scope}/${id}`; absent = never checked. */
-  const [checks, setChecks] = useState<Record<string, { ok: boolean; detail?: string } | 'busy'>>({})
-  const [importScope, setImportScope] = useState<McpScope>('profile')
+  const [checks, setChecks] = useState<Record<string, CheckResult | 'busy'>>({})
+  const [example, setExample] = useState<EditorState['transport']>('stdio')
+  const [now, setNow] = useState(() => Date.now())
+  const [confirmation, setConfirmation] = useState<{ title: string; proceed(): void } | null>(null)
+  const initial = useRef<EditorState | null>(null)
+  const scan = useRef(0)
+  const dirty = editor !== null && (pasteJson.trim() !== '' || JSON.stringify(initial.current) !== JSON.stringify(editor))
+  const leave = useCallback((proceed: () => void) => {
+    if (busy) return
+    if (dirty) setConfirmation({ title: t('discard'), proceed })
+    else proceed()
+  }, [dirty, busy, t])
+  useLayoutEffect(() => {
+    const guard = props.leaveGuard
+    if (!guard || !editor) return
+    guard.current = leave
+    return () => { if (guard.current === leave) guard.current = null }
+  }, [props.leaveGuard, leave, editor])
+  const importScope = editor?.scope ?? 'profile'
 
-  const openImport = useCallback(async (): Promise<void> => {
+
+  const openImport = useCallback(async (refresh = false): Promise<void> => {
     setImportOpen(true)
+    if (!refresh && importItems !== null) return
     setImportItems(null)
+    const request = ++scan.current
     try {
       const body = await injected.scanImport()
+      if (scan.current !== request) return
       const existing = new Set(body.existing)
       setImportItems(body.servers.map(server => ({
         server,
@@ -320,10 +410,11 @@ export function McpTab(props: { t: Translate; injected: McpInjected }): ReactEle
         checked: !existing.has(server.name),
       })))
     } catch (error) {
+      if (scan.current !== request) return
       setImportItems([])
       show(false, `${t('failed')}: ${String(error instanceof Error ? error.message : error)}`)
     }
-  }, [injected, show, t])
+  }, [injected, importItems, show, t])
 
   const doImport = useCallback(async (): Promise<void> => {
     if (importItems === null) return
@@ -338,6 +429,8 @@ export function McpTab(props: { t: Translate; injected: McpInjected }): ReactEle
       show(failed.length === 0, failed.length === 0
         ? (applied ? t('appliedLive') : t('restartNeeded'))
         : `${t('failed')}: ${failed.map(item => `${item.name} (${item.error})`).join(', ')}`)
+      setEditor(null)
+      setImportItems(null)
       setImportOpen(false)
       setPending(!applied)
       setReload(value => value + 1)
@@ -363,23 +456,46 @@ export function McpTab(props: { t: Translate; injected: McpInjected }): ReactEle
           show(false, `${t('globalLayerError')}: ${body.globalError}`)
         }
       },
-      (error: Error) => { if (current) { setServers([]); show(false, `${t('failed')}: ${String(error.message ?? error)}`) } },
+      (error: Error) => { if (current) { setServers(old => old ?? []); show(false, `${t('failed')}: ${String(error.message ?? error)}`) } },
     )
     return () => { current = false }
   }, [injected, reload, t, show])
 
+  useEffect(() => {
+    if (!servers?.some((row) => {
+      const state = runtimeState(row)
+      return state === 'connecting' || state === 'reconnecting'
+        || state === 'waiting-credentials' || state === 'waiting-authorization'
+        || (row.product === true && state === 'failed')
+    })) return
+    const timer = window.setTimeout(() => setReload(value => value + 1), 2500)
+    return () => window.clearTimeout(timer)
+  }, [servers])
+
+  useEffect(() => {
+    if (!servers?.some(row => row.runtime?.state === 'reconnecting')) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [servers])
+
   const openCreate = useCallback((): void => {
+    setImportOpen(false)
+    setImportItems(null)
+    setPasting(true)
     setFormError(null)
     setPasteError(null)
     setPasteJson('')
-    setEditor({ id: '', scope: 'profile', serverName: '', transport: 'stdio', command: '', args: '', env: '', url: '', headers: '' })
+    initial.current = { id: '', scope: 'profile', serverName: '', transport: 'stdio', command: '', args: '', env: '', url: '', headers: '' }
+    setEditor(initial.current)
   }, [])
 
   const openEdit = useCallback((row: McpRow): void => {
+    setPasting(false)
     setFormError(null)
     setPasteError(null)
     setPasteJson('')
-    setEditor({
+    setImportOpen(false)
+    initial.current = {
       id: row.id,
       scope: row.scope,
       serverName: row.serverName,
@@ -389,15 +505,44 @@ export function McpTab(props: { t: Translate; injected: McpInjected }): ReactEle
       env: mapToPairs(row.env, '='),
       url: row.url ?? '',
       headers: mapToPairs(row.headers, ':'),
-    })
+    }
+    setEditor(initial.current)
   }, [])
+
+  const formatJson = useCallback((): string | undefined => {
+    try {
+      const text = JSON.stringify(JSON.parse(pasteJson), null, 2)
+      setPasteError(null)
+      return text
+    } catch (error) {
+      const position = /position (\d+)/.exec(String(error))
+      let location = ''
+      if (position) {
+        const lines = pasteJson.slice(0, Number(position[1])).split('\n')
+        location = ' · ' + t('line') + ' ' + lines.length + ' · ' + t('column') + ' ' + ((lines.at(-1)?.length ?? 0) + 1)
+      }
+      setPasteError(t('badJson') + location)
+      return undefined
+    }
+  }, [pasteJson, t])
+
+  const replaceJson = useCallback((value: string): void => {
+    const proceed = () => {
+      setPasteJson(value)
+      setPasteError(null)
+    }
+    if (pasteJson.trim() && pasteJson !== value) setConfirmation({ title: t('replaceJson'), proceed })
+    else proceed()
+  }, [pasteJson, t])
 
   /** Fill the form from pasted JSON (mcpServers wrapper, bare entry, dsh row). */
   const doPasteFill = useCallback((): void => {
     if (editor === null || pasteJson.trim() === '') return
-    const parsed = parseMcpJson(pasteJson)
+    const formatted = formatJson()
+    if (formatted === undefined) return
+    const parsed = parseMcpJson(formatted)
     if ('error' in parsed) {
-      setPasteError(parsed.error)
+      setPasteError(t(parsed.error === 'singleServer' ? 'singleServer' : 'badJson'))
       return
     }
     // Existing rows keep their identity (serverName + transport); a pasted
@@ -408,6 +553,7 @@ export function McpTab(props: { t: Translate; injected: McpInjected }): ReactEle
       return
     }
     setPasteError(null)
+    setPasting(false)
     setFormError(null)
     setEditor({
       ...editor,
@@ -424,7 +570,7 @@ export function McpTab(props: { t: Translate; injected: McpInjected }): ReactEle
           headers: mapToPairs(parsed.headers, ':'),
         }),
     })
-  }, [editor, pasteJson, t])
+  }, [editor, pasteJson, t, formatJson])
 
   const doSave = useCallback(async (): Promise<void> => {
     if (editor === null) return
@@ -488,7 +634,17 @@ export function McpTab(props: { t: Translate; injected: McpInjected }): ReactEle
     }
   }, [confirmRow, injected, reloadList, show, t])
 
-  /** Probe one row (PATH lookup for stdio, short GET for http); result kept per row. */
+  /** Retry one failed or backing-off row without locking the rest of the list. */
+  const retry = useCallback(async (row: McpRow): Promise<void> => {
+    try {
+      const result = await injected.retry(row.id, row.scope)
+      show(result.ok, t(result.ok ? 'runtime-connecting' : 'retryUnavailable'))
+      setReload(value => value + 1)
+    } catch (error) {
+      show(false, String(error))
+    }
+  }, [injected, show, t])
+
   const doCheck = useCallback(async (row: McpRow): Promise<void> => {
     const key = `${row.scope}/${row.id}`
     setChecks(current => ({ ...current, [key]: 'busy' }))
@@ -536,8 +692,9 @@ export function McpTab(props: { t: Translate; injected: McpInjected }): ReactEle
   }, [injected])
 
   const openImportClick = useCallback((): void => {
-    void openImport()
-  }, [openImport])
+    openCreate()
+    void openImport(true)
+  }, [openCreate, openImport])
 
   const openRestartConfirm = useCallback((): void => {
     setRestartConfirm(true)
@@ -560,8 +717,14 @@ export function McpTab(props: { t: Translate; injected: McpInjected }): ReactEle
   }, [])
 
   const closeEditor = useCallback((): void => {
-    setEditor(null)
-  }, [])
+    leave(() => {
+      scan.current++
+      setEditor(null)
+      setImportOpen(false)
+      setImportItems(null)
+      setPasteJson('')
+    })
+  }, [leave])
 
   const onSaveClick = useCallback((): void => {
     void doSave()
@@ -579,13 +742,36 @@ export function McpTab(props: { t: Translate; injected: McpInjected }): ReactEle
     setRestartConfirm(false)
   }, [])
 
-  const closeImport = useCallback((): void => {
-    setImportOpen(false)
-  }, [])
-
   const onImportClick = useCallback((): void => {
     void doImport()
   }, [doImport])
+
+  const openManual = useCallback((): void => {
+    openCreate()
+    setPasting(false)
+  }, [openCreate])
+  const retryRow = useCallback((row: McpRow): void => {
+    void retry(row)
+  }, [retry])
+  const changeScope = useCallback((scope: McpScope): void => {
+    setEditor(current => current === null ? current : { ...current, scope })
+  }, [])
+  const changeTransport = useCallback((transport: EditorState['transport']): void => {
+    setEditor(current => current === null ? current : { ...current, transport })
+  }, [])
+  const formatPaste = useCallback((): void => {
+    const formatted = formatJson()
+    if (formatted) setPasteJson(formatted)
+  }, [formatJson])
+  const clearPaste = useCallback((): void => { replaceJson('') }, [replaceJson])
+  const insertExample = useCallback((): void => {
+    replaceJson(mcpJsonExample(example))
+  }, [example, replaceJson])
+  const closeConfirmation = useCallback((): void => { setConfirmation(null) }, [])
+  const proceedConfirmation = useCallback((): void => {
+    setConfirmation(null)
+    confirmation?.proceed()
+  }, [confirmation])
 
   const restartBanner = (
     <div className="dpc-banner" data-kind="info" role="status">
@@ -603,183 +789,283 @@ export function McpTab(props: { t: Translate; injected: McpInjected }): ReactEle
     </div>
   )
 
-  const enabledServers = servers === null ? 0 : servers.filter(row => !row.disabled).length
   const serverTotal = servers?.length ?? 0
-  const hasDisabledServers = enabledServers < serverTotal
+  const connectedServers = servers?.filter(row => runtimeState(row) === 'connected').length ?? 0
+  const connectingServers = servers?.filter(row => runtimeState(row) === 'connecting').length ?? 0
+  const reconnectingServers = servers?.filter(row => runtimeState(row) === 'reconnecting').length ?? 0
+  const failedServers = servers?.filter(row => runtimeState(row) === 'failed').length ?? 0
+  const waitingServers = servers?.filter((row) => {
+    const state = runtimeState(row)
+    return state === 'waiting-credentials' || state === 'waiting-authorization'
+  }).length ?? 0
+
 
   return (
     <div className="dpc-pane">
-      <div className="dpc-paneTop">
-        <div className="dpc-head">
-          <IconApi size={14} aria-hidden="true" />
-          <h3>{t('mcpTitle')}</h3>
-          <span className="dpc-spacer" />
-          {!injected.desktop && <Button variant="ghost" size="sm" disabled={restarting} onClick={openRestartConfirm}>{t('restart')}</Button>}
-          <Button variant="ghost" size="sm" onClick={openImportClick}>{t('importServers')}</Button>
-          <Button variant="primary" size="sm" onClick={openCreate}>{t('addServer')}</Button>
-        </div>
-        <FeedbackToast feedback={feedback} onDone={clear} />
-        {(pending || restarting) && restartBanner}
-
-        <div className="dpc-listHead">
-          {servers !== null && (
-            <span className="dpc-count" title={`${enabledServers}/${serverTotal}`}>
-              <span className="dpc-countOn">{enabledServers}</span>
-              <span className="dpc-countSep">/</span>
-              <span className="dpc-countTotal" data-has-off={hasDisabledServers ? 'true' : undefined}>{serverTotal}</span>
-            </span>
-          )}
-          <span className="dpc-spacer" />
-          <button type="button" className="dpc-refresh" aria-label={t('view')} title={t('view')} disabled={busy} onClick={() => setReload(value => value + 1)}>
-            <IconRefresh size={14} aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
-      <div className="dpc-scroll">
-        {servers === null && <p className="dpc-empty">{t('loading')}</p>}
-        {servers !== null && servers.length === 0 && <p className="dpc-empty">{t('emptyMcp')}</p>}
-        {servers !== null && servers.length > 0 && (
-          <ul className="dpc-cards">
-            {servers.map(row => (
-              <McpServerCard
-                key={`${row.scope}/${row.id}`}
-                row={row}
-                t={t}
-                busy={busy}
-                check={checks[`${row.scope}/${row.id}`]}
-                onCheck={checkRow}
-                onCopy={copyRow}
-                onToggle={toggleRow}
-                onEdit={openEdit}
-                onDelete={deleteRow}
-              />
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <Modal
-        open={editor !== null}
-        onClose={closeEditor}
-        title={editor !== null && editor.id !== '' ? t('editServer') : t('addServer')}
-        className="dpc-modalForm"
-        contentClassName="dpc-modalScroll"
-      >
-        {editor !== null && (
-          <div className="dpc-form">
-            <label className="dpc-label">
-              <span>{t('scopeLabel')}</span>
-              <select
-                className="dpc-select"
-                value={editor.scope}
-                disabled={editor.id !== ''}
-                onChange={event => setEditor({ ...editor, scope: event.target.value as McpScope })}
-              >
-                <option value="profile">{t('scopeProfile')}</option>
-                <option value="global">{t('scopeGlobal')}</option>
-              </select>
-              <span className="dpc-formatHint">{t('scopeHint')}</span>
-            </label>
-            <label className="dpc-label">
-              <span>{t('serverName')}</span>
-              <input
-                className="dpc-input"
-                value={editor.serverName}
-                disabled={editor.id !== ''}
-                onChange={event => setEditor({ ...editor, serverName: event.target.value })}
-              />
-            </label>
-            <label className="dpc-label">
-              <span>{t('transport')}</span>
-              <select
-                className="dpc-select"
-                value={editor.transport}
-                disabled={editor.id !== ''}
-                onChange={event => setEditor({ ...editor, transport: event.target.value as EditorState['transport'] })}
-              >
-                <option value="stdio">{t('transportStdio')}</option>
-                <option value="streamable-http">{t('transportHttp')}</option>
-              </select>
-            </label>
-            {editor.transport === 'stdio' ? (
-              <>
-                <label className="dpc-label">
-                  <span>{t('command')}</span>
-                  <input className="dpc-input" value={editor.command} onChange={event => setEditor({ ...editor, command: event.target.value })} />
-                </label>
-                <label className="dpc-label">
-                  <span>{t('args')}</span>
-                  <textarea className="dpc-textarea" data-short="true" value={editor.args} onChange={event => setEditor({ ...editor, args: event.target.value })} />
-                </label>
-                <label className="dpc-label">
-                  <span>{t('envPairs')}</span>
-                  <textarea className="dpc-textarea" data-short="true" value={editor.env} onChange={event => setEditor({ ...editor, env: event.target.value })} />
-                </label>
-              </>
-            ) : (
-              <>
-                <label className="dpc-label">
-                  <span>{t('url')}</span>
-                  <input className="dpc-input" value={editor.url} onChange={event => setEditor({ ...editor, url: event.target.value })} />
-                </label>
-                <label className="dpc-label">
-                  <span>{t('headersPairs')}</span>
-                  <textarea className="dpc-textarea" data-short="true" value={editor.headers} onChange={event => setEditor({ ...editor, headers: event.target.value })} />
-                </label>
-              </>
-            )}
-            <details className="dpc-format">
-              <summary>{t('formatTitle')}</summary>
-              <div className="dpc-form">
-                <label className="dpc-label">
-                  <span>{t('formatPaste')}</span>
-                  <textarea
-                    className="dpc-textarea"
-                    data-short="true"
-                    placeholder={'{\n  "mcpServers": { "name": { "command": "npx", "args": ["…"] } } }\n'}
-                    value={pasteJson}
-                    onChange={event => setPasteJson(event.target.value)}
-                  />
-                </label>
-                {pasteError !== null && <p className="dpc-formError">{pasteError}</p>}
-                <div className="dpc-cardRow">
-                  <Button variant="outline" size="sm" disabled={pasteJson.trim() === ''} onClick={doPasteFill}>{t('formatFill')}</Button>
-                </div>
-                <p className="dpc-formatHint">{t('formatYamlHint')}</p>
-                <pre className="dpc-code">{mcpRowYaml({
-                  serverName: editor.serverName,
-                  transport: editor.transport,
-                  ...(editor.transport === 'stdio'
-                    ? {
-                      command: editor.command.trim(),
-                      args: editor.args.split(/\r?\n/).map(line => line.trim()).filter(line => line !== ''),
-                      env: parsePairs(editor.env, '='),
-                    }
-                    : {
-                      url: editor.url.trim(),
-                      headers: parsePairs(editor.headers, ':'),
-                    }),
-                })}</pre>
-                <p className="dpc-formatHint">{t('formatJsonHint')}</p>
-                <pre className="dpc-code">{mcpJsonExample(editor.transport)}</pre>
-              </div>
-            </details>
-            {formError !== null && <p className="dpc-formError">{formError}</p>}
-            <div className="dpc-cardRow">
-              <span className="dpc-spacer" />
-              <Button variant="ghost" onClick={closeEditor}>{t('cancel')}</Button>
-              <Button variant="primary" disabled={busy} onClick={onSaveClick}>{t('save')}</Button>
-            </div>
+      <FeedbackToast feedback={feedback} onDone={clear} />
+      <div className="dpc-catalog" hidden={editor !== null}>
+        <div className="dpc-paneTop">
+          <div className="dpc-head">
+            <IconApi size={14} aria-hidden="true" />
+            <h3>{t('mcpTitle')}</h3>
+            <span className="dpc-spacer" />
+            {!injected.desktop && <Button variant="ghost" size="sm" disabled={restarting} onClick={openRestartConfirm}>{t('restart')}</Button>}
+            <Button variant="ghost" size="sm" onClick={openImportClick}>{t('importServers')}</Button>
+            <Button variant="primary" size="sm" onClick={openCreate}>{t('addServer')}</Button>
           </div>
-        )}
-      </Modal>
 
+          {(pending || restarting) && restartBanner}
+
+          <div className="dpc-listHead">
+            {serverTotal > 0 && <span className="dpc-count">{t('totalCount')} {serverTotal}
+              {' · '}{t('connectedCount')} {connectedServers}
+              {connectingServers > 0 && <>{' · '}{t('connectingCount')} {connectingServers}</>}
+              {reconnectingServers > 0 && <>{' · '}{t('reconnectingCount')} {reconnectingServers}</>}
+              {failedServers > 0 && <>{' · '}{t('failedCount')} {failedServers}</>}
+              {waitingServers > 0 && <>{' · '}{t('waitingCount')} {waitingServers}</>}
+            </span>}
+            <span className="dpc-spacer" />
+            <button type="button" className="dpc-refresh" aria-label={t('refresh')} title={t('refresh')} disabled={busy} onClick={() => setReload(value => value + 1)}>
+              <IconRefresh size={14} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <div className="dpc-scroll">
+          {servers === null && <p className="dpc-empty">{t('loading')}</p>}
+          {servers !== null && servers.length === 0 && <div className="dpc-guide">
+            <h3>{t('emptyMcp')}</h3><p>{t('guide')}</p>
+            <Button variant="outline" onClick={openCreate}>{t('paste')}</Button>
+            <Button variant="ghost" onClick={openManual}>{t('manual')}</Button>
+            <Button variant="ghost" onClick={openImportClick}>{t('importServers')}</Button>
+          </div>}
+          {servers !== null && servers.length > 0 && (
+            <ul className="dpc-rows">
+              {servers.map(row => (
+                <McpServerCard
+                  key={`${row.scope}/${row.id}`}
+                  row={row}
+                  t={t}
+                  busy={busy}
+                  now={now}
+                  check={checks[`${row.scope}/${row.id}`]}
+                  onRetry={retryRow}
+                  onCheck={checkRow}
+                  onCopy={copyRow}
+                  onToggle={toggleRow}
+                  onEdit={openEdit}
+                  onDelete={deleteRow}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
+
+      </div>
+      {editor && <section className="dpc-editor">
+        <div className="dpc-editorTop">
+          <div className="dpc-cardRow">
+            <Button variant="ghost" size="sm" autoFocus disabled={busy} onClick={closeEditor}>← {t('backMcp')}</Button>
+            <strong>{t(editor.id ? 'editServer' : 'addServer')}</strong>
+          </div>
+          <div className="dpc-segments">
+            <button type="button" disabled={busy} className="dpc-segment" data-active={pasting && !importOpen} aria-pressed={pasting && !importOpen}
+              onClick={() => { setImportOpen(false); setPasting(true) }}>{t('paste')}</button>
+            <button type="button" disabled={busy} className="dpc-segment" data-active={!pasting && !importOpen} aria-pressed={!pasting && !importOpen}
+              onClick={() => { setImportOpen(false); setPasting(false) }}>{t('manual')}</button>
+            {!editor.id && <button type="button" disabled={busy} className="dpc-segment" data-active={importOpen} aria-pressed={importOpen}
+              onClick={() => void openImport()}>{t('importServers')}</button>}
+          </div>
+        </div>
+        <div className="dpc-editorScroll" key={importOpen ? 'import' : String(pasting)}>
+          <div className="dpc-form">
+            <div className="dpc-scope">
+              <span>{t('scopeLabel')}</span>
+              <Choice<McpScope> label={t('scopeLabel')} value={editor.scope} disabled={!!editor.id || busy}
+                options={[{ id: 'profile', label: t('scopeProfile') }, { id: 'global', label: t('scopeGlobal') }]}
+                onChange={changeScope} />
+              <span className="dpc-formatHint">{t('scopeHint')}</span>
+            </div>
+            {importOpen ? <>
+              <p className="dpc-intro">{t('importIntro')}</p>
+              {importItems === null && <p className="dpc-empty">{t('loading')}</p>}
+              {importItems !== null && importItems.length === 0 && <p className="dpc-empty">{t('importEmpty')}</p>}
+              {importItems !== null && importItems.length > 0 && (
+                <div className="dpc-importScroll">
+                  {importGroups(importItems).map((group) => {
+                    const selectable = group.items
+                      .filter(({ item }) => !item.existing)
+                      .map(({ index }) => index)
+                    const allChecked = selectable.length > 0
+                  && selectable.every(index => importItems[index]?.checked)
+                    return (
+                      <section className="dpc-importGroup" key={group.agent}>
+                        <div className="dpc-importHead">
+                          <span className="dpc-tag" data-kind="source">{group.label}</span>
+                          <span className="dpc-importCount">{group.items.length}</span>
+                          {selectable.length > 0 && (
+                            <label className="dpc-importAll">
+                              <input
+                                type="checkbox"
+                                checked={allChecked}
+                                onChange={(event) => {
+                                  const indices = new Set(selectable)
+                                  setImportItems(importItems.map((item, index) => indices.has(index)
+                                    ? { ...item, checked: event.target.checked }
+                                    : item))
+                                }}
+                              />
+                              {t('importSelectAll')}
+                            </label>
+                          )}
+                        </div>
+                        <ul className="dpc-cards" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
+                          {group.items.map(({ item, index }) => {
+                            const command = item.server.transport === 'stdio'
+                              ? `${item.server.command ?? ''} ${(item.server.args ?? []).join(' ')}`.trim()
+                              : item.server.url ?? ''
+                            return (
+                              <li className="dpc-card" key={`${item.server.agent}/${item.server.name}`} style={{ opacity: item.existing ? 0.55 : 1 }}>
+                                <div className="dpc-cardTop">
+                                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0, cursor: item.existing ? 'default' : 'pointer' }}>
+                                    <input
+                                      type="checkbox"
+                                      checked={item.checked}
+                                      disabled={item.existing}
+                                      onChange={(event) => {
+                                        const next = importItems.slice()
+                                        next[index] = { ...item, checked: event.target.checked }
+                                        setImportItems(next)
+                                      }}
+                                    />
+                                    <strong className="dpc-cardTitle" title={item.server.name}>{item.server.name}</strong>
+                                  </label>
+                                  <span className="dpc-tag">{item.server.transport}</span>
+                                  {item.existing && <span className="dpc-tag">{t('importExisting')}</span>}
+                                </div>
+                                <p className="dpc-cardDesc" title={command}>{command}</p>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      </section>
+                    )
+                  })}
+                </div>
+              )}
+            </> : pasting ? <>
+              <div className="dpc-cardRow">
+                <label htmlFor="dpc-json">{t('formatPaste')}</label>
+                <span className="dpc-spacer" />
+                <Button variant="ghost" size="sm" disabled={!pasteJson.trim()} onClick={formatPaste}>{t('formatJson')}</Button>
+                <Button variant="ghost" size="sm" disabled={!pasteJson} onClick={clearPaste}>{t('clearJson')}</Button>
+              </div>
+              <textarea id="dpc-json" spellCheck={false} className="dpc-textarea dpc-json" placeholder={t('jsonPlaceholder')}
+                value={pasteJson} onChange={(event) => { setPasteError(null); setPasteJson(event.target.value) }} />
+              {pasteError && <p role="alert" className="dpc-formError">{pasteError}</p>}
+              <div className="dpc-example">
+                <div className="dpc-cardRow">
+                  <div className="dpc-segments">
+                    {(['stdio', 'streamable-http'] as const).map(kind =>
+                      <button key={kind} type="button" className="dpc-segment" data-active={example === kind}
+                        aria-pressed={example === kind} onClick={() => setExample(kind)}>{t(kind === 'stdio' ? 'localExample' : 'httpExample')}</button>)}
+                  </div>
+                  <span className="dpc-spacer" />
+                  <Button variant="outline" size="sm" onClick={insertExample}>{t('insertExample')}</Button>
+                </div>
+                <pre className="dpc-code">{mcpJsonExample(example)}</pre>
+                <p className="dpc-formatHint">{t('exampleHint')}</p>
+              </div>
+            </> : <>
+              <label className="dpc-label">
+                <span>{t('serverName')}</span>
+                <input
+                  className="dpc-input"
+                  value={editor.serverName}
+                  disabled={editor.id !== ''}
+                  onChange={event => setEditor({ ...editor, serverName: event.target.value })}
+                />
+              </label>
+              <div className="dpc-label">
+                <span>{t('transport')}</span>
+                <Choice<EditorState['transport']> label={t('transport')} value={editor.transport} disabled={editor.id !== ''}
+                  options={[{ id: 'stdio', label: t('transportStdio') }, { id: 'streamable-http', label: t('transportHttp') }]}
+                  onChange={changeTransport} />
+              </div>
+              {editor.transport === 'stdio' ? (
+                <>
+                  <label className="dpc-label">
+                    <span>{t('command')}</span>
+                    <input className="dpc-input" value={editor.command} onChange={event => setEditor({ ...editor, command: event.target.value })} />
+                  </label>
+                  <label className="dpc-label">
+                    <span>{t('args')}</span>
+                    <textarea className="dpc-textarea" data-short="true" value={editor.args} onChange={event => setEditor({ ...editor, args: event.target.value })} />
+                  </label>
+                  <details className="dpc-format" open={Boolean(editor.env)}><summary>{t('advanced')}</summary>
+                    <label className="dpc-label">
+                      <span>{t('envPairs')}</span>
+                      <textarea className="dpc-textarea" data-short="true" value={editor.env} onChange={event => setEditor({ ...editor, env: event.target.value })} />
+                    </label></details>
+                </>
+              ) : (
+                <>
+                  <label className="dpc-label">
+                    <span>{t('url')}</span>
+                    <input className="dpc-input" value={editor.url} onChange={event => setEditor({ ...editor, url: event.target.value })} />
+                  </label>
+                  <details className="dpc-format" open={Boolean(editor.headers)}><summary>{t('advanced')}</summary>
+                    <label className="dpc-label">
+                      <span>{t('headersPairs')}</span>
+                      <textarea className="dpc-textarea" data-short="true" value={editor.headers} onChange={event => setEditor({ ...editor, headers: event.target.value })} />
+                    </label></details>
+                </>
+              )}
+              <details className="dpc-format">
+                <summary>{t('formatTitle')}</summary>
+                <div className="dpc-form">
+                  <p className="dpc-formatHint">{t('formatYamlHint')}</p>
+                  <pre className="dpc-code">{mcpRowYaml({
+                    serverName: editor.serverName,
+                    transport: editor.transport,
+                    ...(editor.transport === 'stdio'
+                      ? {
+                        command: editor.command.trim(),
+                        args: editor.args.split(/\r?\n/).map(line => line.trim()).filter(line => line !== ''),
+                        env: parsePairs(editor.env, '='),
+                      }
+                      : {
+                        url: editor.url.trim(),
+                        headers: parsePairs(editor.headers, ':'),
+                      }),
+                  })}</pre>
+                  <p className="dpc-formatHint">{t('formatJsonHint')}</p>
+                  <pre className="dpc-code">{mcpJsonExample(editor.transport)}</pre>
+                </div>
+              </details>
+            </>}
+          </div>
+        </div>
+        <div className="dpc-footer">
+          {formError && <p className="dpc-formError" role="alert">{formError}</p>}
+          <span className="dpc-spacer" />
+          <Button variant="ghost" disabled={busy} onClick={closeEditor}>{t('cancel')}</Button>
+          {importOpen && <Button variant="primary" disabled={busy || !importItems?.some(item => item.checked && !item.existing)} onClick={onImportClick}>{t('importSelected')}</Button>}
+          {!importOpen && pasting && <Button variant="primary" disabled={!pasteJson.trim() || busy} onClick={doPasteFill}>{t('formatFill')}</Button>}
+          {!importOpen && !pasting && <Button variant="primary" disabled={busy} onClick={onSaveClick}>{t('save')}</Button>}
+        </div>
+      </section>}
+      <Modal open={confirmation !== null} title={confirmation?.title ?? ''} onClose={closeConfirmation}
+        footer={<>
+          <Button variant="ghost" onClick={closeConfirmation}>{t('cancel')}</Button>
+          <Button variant="primary" onClick={proceedConfirmation}>{t('proceed')}</Button>
+        </>}
+      />
       <Modal
         open={confirmRow !== null}
         onClose={closeConfirm}
         title={t('confirmRemove')}
-        description={confirmRow?.serverName ?? undefined}
+        {...(confirmRow === null ? {} : { description: confirmRow.serverName })}
         footer={
           <>
             <Button variant="ghost" onClick={closeConfirm}>{t('cancel')}</Button>
@@ -804,107 +1090,6 @@ export function McpTab(props: { t: Translate; injected: McpInjected }): ReactEle
         <p>{t('restartConfirmBody')}</p>
       </Modal>
 
-      <Modal
-        open={importOpen}
-        onClose={closeImport}
-        title={t('importServers')}
-        className="dpc-modalWide"
-      >
-        <div className="dpc-form">
-          <p className="dpc-intro" style={{ margin: 0 }}>{t('importIntro')}</p>
-          <div className="dpc-cardRow">
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <span>{t('scopeLabel')}</span>
-              <select
-                className="dpc-select"
-                style={{ width: 'auto' }}
-                value={importScope}
-                disabled={busy}
-                onChange={event => setImportScope(event.target.value as McpScope)}
-              >
-                <option value="profile">{t('scopeProfile')}</option>
-                <option value="global">{t('scopeGlobal')}</option>
-              </select>
-            </label>
-          </div>
-          {importItems === null && <p className="dpc-empty">{t('loading')}</p>}
-          {importItems !== null && importItems.length === 0 && <p className="dpc-empty">{t('importEmpty')}</p>}
-          {importItems !== null && importItems.length > 0 && (
-            <div className="dpc-importScroll">
-              {importGroups(importItems).map((group) => {
-                const selectable = group.items
-                  .filter(({ item }) => !item.existing)
-                  .map(({ index }) => index)
-                const allChecked = selectable.length > 0
-                  && selectable.every(index => importItems[index].checked)
-                return (
-                  <section className="dpc-importGroup" key={group.agent}>
-                    <div className="dpc-importHead">
-                      <span className="dpc-tag" data-kind="source">{group.label}</span>
-                      <span className="dpc-importCount">{group.items.length}</span>
-                      {selectable.length > 0 && (
-                        <label className="dpc-importAll">
-                          <input
-                            type="checkbox"
-                            checked={allChecked}
-                            onChange={(event) => {
-                              const next = importItems.slice()
-                              for (const index of selectable) next[index] = { ...next[index], checked: event.target.checked }
-                              setImportItems(next)
-                            }}
-                          />
-                          {t('importSelectAll')}
-                        </label>
-                      )}
-                    </div>
-                    <ul className="dpc-cards" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
-                      {group.items.map(({ item, index }) => {
-                        const command = item.server.transport === 'stdio'
-                          ? `${item.server.command ?? ''} ${(item.server.args ?? []).join(' ')}`.trim()
-                          : item.server.url ?? ''
-                        return (
-                          <li className="dpc-card" key={`${item.server.agent}/${item.server.name}`} style={{ opacity: item.existing ? 0.55 : 1 }}>
-                            <div className="dpc-cardTop">
-                              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0, cursor: item.existing ? 'default' : 'pointer' }}>
-                                <input
-                                  type="checkbox"
-                                  checked={item.checked}
-                                  disabled={item.existing}
-                                  onChange={(event) => {
-                                    const next = importItems.slice()
-                                    next[index] = { ...item, checked: event.target.checked }
-                                    setImportItems(next)
-                                  }}
-                                />
-                                <strong className="dpc-cardTitle" title={item.server.name}>{item.server.name}</strong>
-                              </label>
-                              <span className="dpc-tag">{item.server.transport}</span>
-                              {item.existing && <span className="dpc-tag">{t('importExisting')}</span>}
-                            </div>
-                            <p className="dpc-cardDesc" title={command}>{command}</p>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  </section>
-                )
-              })}
-            </div>
-          )}
-          {formError !== null && <p className="dpc-formError">{formError}</p>}
-          <div className="dpc-cardRow">
-            <span className="dpc-spacer" />
-            <Button variant="ghost" onClick={closeImport}>{t('cancel')}</Button>
-            <Button
-              variant="primary"
-              disabled={busy || importItems === null || !importItems.some(item => item.checked && !item.existing)}
-              onClick={onImportClick}
-            >
-              {t('importSelected')}
-            </Button>
-          </div>
-        </div>
-      </Modal>
     </div>
   )
 }

@@ -3,12 +3,14 @@
  * skill repositories (local paths and GitHub checkouts) feeding the catalog.
  * Pure presentation-layer — data arrives through props. */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChangeEvent, ReactElement } from 'react'
-import { Button, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Menu, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Choice } from './Choice.tsx'
 import { FeedbackToast, useFeedback } from './FeedbackToast.tsx'
 import { IconRefresh, IconSkill } from './icons.ts'
 import { MarkdownPreview } from './MarkdownPreview.tsx'
+import { mcpErrorKey } from './mcp-error.ts'
 import type { ImportOutcomeView, ImportRequest, OpenTarget, Translate, WorkspaceItemView } from './index.ts'
 
 /** One registered skill repository as the roots route reports it. */
@@ -31,6 +33,7 @@ export interface SkillRowView {
   name: string
   description: string
   whenToUse?: string
+  sourceInvocation?: SkillRowView['invocation']
   invocation: { modelInvocable: boolean; userInvocable: boolean }
   source: string
   provider: string
@@ -38,6 +41,8 @@ export interface SkillRowView {
   /** Only user-root skills can be deleted (the delete route removes one
    * directory under $DSH_HOME/skills); other editable sources just save. */
   removable: boolean
+  /** Built-in skills can be copied into the user root. */
+  copyable?: boolean
   /** The skill's folder when it lives on disk (drives open-folder). */
   dir?: string
   /** File-backed skills can be enabled/disabled through the policy route. */
@@ -45,6 +50,15 @@ export interface SkillRowView {
   /** Set for cataloged foreign-agent skills (drives the source label). */
   agent?: string
   agentLabel?: string
+  product?: {
+    id: string
+    name: string
+    title?: string
+    version: string
+    servers: string[]
+    kind?: 'query' | 'analysis' | 'write'
+    services?: Array<{ serverName: string; state: string; lastError?: string }>
+  }
 }
 
 /** Options threading the selected workspace through to the routes. */
@@ -54,7 +68,7 @@ export interface WorkspaceScope {
 
 export interface SkillsInjected {
   list(options?: WorkspaceScope): Promise<{ skills: SkillRowView[] }>
-  get(name: string, options?: WorkspaceScope): Promise<{ content: string }>
+  get(name: string, options?: WorkspaceScope): Promise<{ content: string; preview: string }>
   save(input: {
     name: string
     description: string
@@ -65,8 +79,9 @@ export interface SkillsInjected {
     workspace?: string
   }): Promise<{ ok: boolean }>
   remove(name: string): Promise<{ ok: boolean }>
-  policy(name: string, enabled: boolean, options?: WorkspaceScope): Promise<{ ok: boolean }>
+  policy(names: string[], enabled: boolean, options?: WorkspaceScope): Promise<{ ok: boolean }>
   open(target: OpenTarget): Promise<{ ok: boolean }>
+  copy(name: string, options?: WorkspaceScope): Promise<{ ok: boolean; name: string }>
   roots(): Promise<{ roots: RootRowView[] }>
   addRoot(input: { kind: 'local' | 'git'; path?: string; url?: string }): Promise<{ ok: boolean; root: RootRowView }>
   removeRoot(id: string): Promise<{ ok: boolean }>
@@ -76,6 +91,7 @@ export interface SkillsInjected {
 
 /** Editor dialog state; null when closed. */
 interface EditorState {
+  preview?: string
   mode: 'create' | 'edit' | 'view'
   name: string
   description: string
@@ -92,7 +108,12 @@ const SOURCE_KEYS: Record<string, string> = {
   'user-agents': 'sourceUserAgents',
   runtime: 'sourceRuntime',
   bundled: 'sourceBundled',
+  product: 'sourceProduct',
   custom: 'sourceCustom',
+}
+
+function skillEnabled(skill: SkillRowView): boolean {
+  return skill.invocation.modelInvocable || skill.invocation.userInvocable
 }
 
 /** Status tag for the invocation policy; undefined = default (both allowed). */
@@ -139,60 +160,102 @@ function readZipBase64(file: File): Promise<string> {
   })
 }
 
+function kindLabel(kind: 'query' | 'analysis' | 'write'): string {
+  if (kind === 'write') return 'skillKindWrite'
+  if (kind === 'analysis') return 'skillKindAnalysis'
+  return 'skillKindQuery'
+}
+
+function serviceWarning(state: string): string {
+  if (state === 'waiting') return 'serviceWaiting'
+  if (state === 'disabled') return 'serviceDisabled'
+  if (state === 'reconnecting') return 'serviceReconnecting'
+  if (state === 'connecting') return 'serviceConnecting'
+  return 'serviceUnavailable'
+}
+
 /** One catalog card; Button handlers stay stable via useCallback. */
+function linkedServiceState(skill: SkillRowView): string | undefined {
+  const services = skill.product?.services
+  if (!services?.length) return undefined
+  if (services.some(item => item.state === 'failed' || item.state === 'unavailable')) return 'failed'
+  if (services.some(item => item.state === 'waiting-credentials' || item.state === 'waiting-authorization')) return 'waiting'
+  if (services.some(item => item.state === 'disabled' || item.state === 'shadowed')) return 'disabled'
+  if (services.some(item => item.state === 'reconnecting')) return 'reconnecting'
+  if (services.some(item => item.state === 'connecting')) return 'connecting'
+  return undefined
+}
+
 function SkillCard(props: {
   skill: SkillRowView
   t: Translate
   busy: boolean
   sourceLabel: string
-  onOpen: (skill: SkillRowView) => void
+  selected: boolean
+  selecting: boolean
+  select: (skill: SkillRowView) => void
+  onOpen: (skill: SkillRowView, edit?: boolean) => void
   onDelete: (name: string) => void
   onToggle: (skill: SkillRowView) => void
   onOpenFolder: (skill: SkillRowView) => void
+  onCopy: (skill: SkillRowView) => void
+  onOpenMcp?: () => void
 }): ReactElement {
-  const { skill, t, busy, sourceLabel, onOpen, onDelete, onToggle, onOpenFolder } = props
+  const { skill, t, busy, sourceLabel, onOpen, onDelete, onToggle, onOpenFolder, onCopy } = props
   const tag = policyTag(skill)
-  const open = useCallback((): void => { onOpen(skill) }, [onOpen, skill])
-  const remove = useCallback((): void => { onDelete(skill.name) }, [onDelete, skill.name])
+  const service = linkedServiceState(skill)
+  const [menu, setMenu] = useState(false)
+  const closeMenu = useCallback((): void => { setMenu(false) }, [])
+  const toggleMenu = useCallback((): void => { setMenu(open => !open) }, [])
+  const selectMenu = useCallback((id: string): void => {
+    setMenu(false)
+    if (id === 'edit') onOpen(skill, true)
+    if (id === 'copy') onCopy(skill)
+    if (id === 'folder') onOpenFolder(skill)
+    if (id === 'delete') onDelete(skill.name)
+  }, [onCopy, onDelete, onOpen, onOpenFolder, skill])
+  const items = [
+    ...(skill.editable ? [{ id: 'edit', label: t('edit') }] : []),
+    ...(skill.copyable ? [{ id: 'copy', label: t('copyAsPersonal') }] : []),
+    ...(skill.dir ? [{ id: 'folder', label: t('openFolder') }] : []),
+    ...(skill.removable ? [{ id: 'delete', label: t('delete'), danger: true }] : []),
+  ]
   return (
-    <li className="dpc-card">
-      <div className="dpc-cardTop">
-        <strong className="dpc-cardTitle" title={skill.name}>{skill.name}</strong>
-        <span className="dpc-tag" data-kind="source">{sourceLabel}</span>
-        {tag.key !== undefined && <span className="dpc-tag" data-kind={tag.off ? 'off' : undefined}>{t(tag.key)}</span>}
-      </div>
-      <p className="dpc-cardDesc" title={skill.description}>{skill.description}</p>
+    <li className="dpc-card dpc-skill">
+      <button type="button" className="dpc-hit" disabled={busy || (props.selecting && !skill.policyEditable)}
+        onClick={() => props.selecting ? props.select(skill) : onOpen(skill)}>
+        <span className="dpc-cardTop">
+          <strong className="dpc-cardTitle" title={skill.name}>{skill.product?.title ?? skill.name}</strong>
+          {sourceLabel !== '' && <span className="dpc-tag" data-kind="source">{sourceLabel}</span>}
+          {skill.product?.kind && <span className="dpc-tag">{t(kindLabel(skill.product.kind))}</span>}
+        </span>
+        <span className="dpc-cardDesc" title={skill.description}>{skill.description}</span>
+        {service && skillEnabled(skill) && <span className="dpc-formError">{t(serviceWarning(service))}</span>}
+      </button>
       <div className="dpc-cardRow">
-        {skill.policyEditable && (
-          <button
-            type="button"
-            className="dpc-switch"
-            role="switch"
-            aria-checked={skill.invocation.modelInvocable || skill.invocation.userInvocable}
-            aria-label={t('toggleSkill')}
-            title={t('toggleSkillHint')}
-            disabled={busy}
-            onClick={() => onToggle(skill)}
-          >
-            <span className="dpc-switchKnob" />
-          </button>
-        )}
-        {skill.dir !== undefined && (
-          <button
-            type="button"
-            className="dpc-link"
-            onClick={() => onOpenFolder(skill)}
-          >
-            {t('openFolder')}
-          </button>
-        )}
-        <span className="dpc-spacer" />
-        <Button variant="ghost" size="sm" disabled={busy} onClick={open}>
-          {skill.editable ? t('edit') : t('view')}
-        </Button>
-        {skill.removable && (
-          <Button variant="ghost" size="sm" disabled={busy} onClick={remove}>{t('delete')}</Button>
-        )}
+        {service && skillEnabled(skill) && props.onOpenMcp && <button type="button" className="dpc-link" onClick={props.onOpenMcp}>{t('viewServer')}</button>}
+        {tag.key && <span className="dpc-tag" data-kind={tag.off ? 'off' : undefined}>{t(tag.key)}</span>}
+        {props.selecting ? (
+          <input type="checkbox" aria-label={skill.name} checked={props.selected} disabled={busy || !skill.policyEditable} onChange={() => props.select(skill)} />
+        ) : <>
+          {skill.policyEditable && (
+            <button
+              type="button"
+              className="dpc-switch"
+              role="switch"
+              aria-checked={skill.invocation.modelInvocable || skill.invocation.userInvocable}
+              aria-label={t('toggleSkill') + ' ' + skill.name}
+              title={t('toggleSkillHint')}
+              disabled={busy}
+              onClick={() => onToggle(skill)}
+            >
+              <span className="dpc-switchKnob" />
+            </button>
+          )}
+          {items.length > 0 && <Menu portal align="end" autoFocus open={menu} onClose={closeMenu}
+            anchor={<Button size="sm" variant="ghost" disabled={busy} aria-expanded={menu} aria-label={t('more') + ' ' + skill.name} onClick={toggleMenu}>⋯</Button>}
+            items={items} onSelect={selectMenu} />}
+        </>}
       </div>
     </li>
   )
@@ -221,22 +284,40 @@ function RootRow(props: {
   )
 }
 
-export function SkillsTab(props: { t: Translate; injected: SkillsInjected }): ReactElement {
+export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpenMcp?: () => void }): ReactElement {
   const { t, injected } = props
   const [skills, setSkills] = useState<SkillRowView[] | null>(null)
   const [editor, setEditor] = useState<EditorState | null>(null)
   /** Content pane of the editor modal: rendered Markdown vs the raw editor. */
   const [preview, setPreview] = useState(false)
   const [confirmName, setConfirmName] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [writing, setBusy] = useState(false)
   const { feedback, show, clear } = useFeedback()
   const [formError, setFormError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
+  const [cards, setCards] = useState(() => {
+    try { return localStorage.getItem('zharness.skills.view') === 'cards' }
+    catch (_storageUnavailable) { return false }
+  })
+  const [status, setStatus] = useState('all')
+  const [selected, setSelected] = useState<string[] | null>(null)
   const [query, setQuery] = useState('')
   const [sourceFilter, setSourceFilter] = useState<string>('all')
+  const [moduleFilter, setModuleFilter] = useState<string>('all')
 
   // Project skills: the registered-workspace picker ('' = global catalog).
   const [workspace, setWorkspace] = useState('')
+  const [target, setTarget] = useState('')
+  const switching = target !== workspace
+  const busy = switching || writing
+  const scroll = useRef<HTMLDivElement>(null)
+  const savedViews = useRef(new Map<string, { query: string; source: string; status: string; top: number }>())
+  const generation = useRef(0)
+  const nextTop = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (nextTop.current !== null && scroll.current) scroll.current.scrollTop = nextTop.current
+    nextTop.current = null
+  }, [workspace])
   const [workspaces, setWorkspaces] = useState<{ supported: boolean; items: WorkspaceItemView[] } | null>(null)
 
   // Import dialog.
@@ -262,17 +343,45 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected }): Re
 
   useEffect(() => {
     let current = true
-    const scope = workspace === '' ? undefined : { workspace }
+    const scope = target === '' ? undefined : { workspace: target }
     void injected.list(scope).then(
-      (body) => { if (current) setSkills(body.skills) },
-      (error: Error) => { if (current) { setSkills([]); show(false, `${t('failed')}: ${String(error.message ?? error)}`) } },
+      (body) => {
+        if (!current) return
+        if (target !== workspace) {
+          const view = savedViews.current.get(target)
+          nextTop.current = view?.top ?? 0
+          setSourceFilter(view?.source ?? 'all')
+          setQuery(view?.query ?? '')
+          setStatus(view?.status ?? 'all')
+          setSelected(null)
+          setWorkspace(target)
+        }
+        setSkills(body.skills)
+      },
+      (error: Error) => {
+        if (!current) return
+        setTarget(workspace)
+        setSkills(previous => previous ?? [])
+        show(false, t('failed') + ' · ' + error.message)
+      },
     )
+    return () => { current = false }
+  }, [injected, reload, t, target, show])
+
+  useEffect(() => {
+    if (!skills?.some(skill => linkedServiceState(skill) !== undefined)) return
+    const timer = window.setTimeout(() => setReload(value => value + 1), 2500)
+    return () => window.clearTimeout(timer)
+  }, [skills])
+
+  useEffect(() => {
+    let current = true
     void injected.roots().then(
       (body) => { if (current) setRoots(body.roots) },
       () => { if (current) setRoots([]) },
     )
     return () => { current = false }
-  }, [injected, reload, t, workspace, show])
+  }, [injected, reload])
 
   const openCreate = useCallback((): void => {
     setFormError(null)
@@ -280,22 +389,22 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected }): Re
     setEditor({ mode: 'create', name: '', description: '', whenToUse: '', modelInvocable: true, userInvocable: true, content: '' })
   }, [])
 
-  const openExisting = useCallback(async (skill: SkillRowView): Promise<void> => {
+  const openExisting = useCallback(async (skill: SkillRowView, edit = false): Promise<void> => {
     setBusy(true)
     setFormError(null)
     try {
       const body = await injected.get(skill.name, workspace === '' ? undefined : { workspace })
-      // Read-only sources open on the rendered preview; editable ones on the
-      // plain-text editor. The toggle in the content row flips either way.
-      setPreview(!skill.editable)
+      setPreview(!edit)
+      const policy = skill.sourceInvocation ?? skill.invocation
       setEditor({
-        mode: skill.editable ? 'edit' : 'view',
+        mode: edit && skill.editable ? 'edit' : 'view',
         name: skill.name,
         description: skill.description,
         whenToUse: skill.whenToUse ?? '',
-        modelInvocable: skill.invocation.modelInvocable,
-        userInvocable: skill.invocation.userInvocable,
+        modelInvocable: policy.modelInvocable,
+        userInvocable: policy.userInvocable,
         content: body.content,
+        preview: body.preview,
       })
     } catch (error) {
       show(false, `${t('failed')}: ${String(error instanceof Error ? error.message : error)}`)
@@ -310,12 +419,14 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected }): Re
    */
   const refreshUntil = useCallback((predicate: (skills: SkillRowView[]) => boolean, timeoutMs = 10_000): void => {
     const scope = workspace === '' ? undefined : { workspace }
+    const id = ++generation.current
     const deadline = Date.now() + timeoutMs
     const tick = (): void => {
-      if (Date.now() > deadline) return
+      if (id !== generation.current || Date.now() > deadline) return
       setTimeout(() => {
         void injected.list(scope).then(
           (body) => {
+            if (id !== generation.current) return
             setSkills(body.skills)
             if (!predicate(body.skills)) tick()
           },
@@ -335,7 +446,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected }): Re
       await injected.save({
         name,
         description: editor.description,
-        whenToUse: editor.whenToUse.trim() === '' ? undefined : editor.whenToUse,
+        ...(editor.whenToUse.trim() === '' ? {} : { whenToUse: editor.whenToUse }),
         modelInvocable: editor.modelInvocable,
         userInvocable: editor.userInvocable,
         content: editor.content,
@@ -367,22 +478,19 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected }): Re
     }
   }, [confirmName, injected, refreshUntil, show, t])
 
-  const doToggle = useCallback(async (skill: SkillRowView): Promise<void> => {
-    const enabled = skill.invocation.modelInvocable || skill.invocation.userInvocable
+  const changePolicy = useCallback(async (rows: SkillRowView[], enabled: boolean): Promise<void> => {
     setBusy(true)
     try {
-      await injected.policy(skill.name, !enabled, workspace === '' ? undefined : { workspace })
-      show(true, !enabled ? t('skillEnabled') : t('skillDisabledMsg'))
-      refreshUntil((list) => {
-        const row = list.find(item => item.name === skill.name)
-        return row !== undefined && row.invocation.modelInvocable === !enabled && row.invocation.userInvocable === !enabled
-      })
+      await injected.policy(rows.map(row => row.name), enabled, workspace === '' ? undefined : { workspace })
+      setSelected(null)
+      show(true, (enabled ? t('skillEnabled') : t('skillDisabledMsg')) + ' (' + rows.length + ')')
     } catch (error) {
-      show(false, `${t('failed')}: ${String(error instanceof Error ? error.message : error)}`)
+      show(false, t('failed') + ' · ' + String(error instanceof Error ? error.message : error))
     } finally {
+      setReload(value => value + 1)
       setBusy(false)
     }
-  }, [injected, refreshUntil, show, t, workspace])
+  }, [injected, show, t, workspace])
 
   const doOpen = useCallback(async (target: OpenTarget): Promise<void> => {
     try {
@@ -410,10 +518,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected }): Re
       // times so the repository's skills appear without manual reload.
       for (let tick = 0; tick < 4; tick++) {
         await new Promise(resolve => setTimeout(resolve, 1500))
-        void injected.list().then(
-          body => setSkills(body.skills),
-          () => undefined,
-        )
+        setReload(value => value + 1)
       }
     } catch (error) {
       setFormError(String(error instanceof Error ? error.message : error))
@@ -519,21 +624,31 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected }): Re
     void doOpen({ target: 'user-skills' })
   }, [doOpen])
 
-  const openSkillCard = useCallback((skill: SkillRowView): void => {
-    void openExisting(skill)
+  const openSkillCard = useCallback((skill: SkillRowView, edit = false): void => {
+    void openExisting(skill, edit)
   }, [openExisting])
 
   const confirmDeleteSkill = useCallback((name: string): void => {
     setConfirmName(name)
   }, [])
 
-  const toggleSkill = useCallback((skill: SkillRowView): void => {
-    void doToggle(skill)
-  }, [doToggle])
-
   const openSkillFolder = useCallback((skill: SkillRowView): void => {
     void doOpen({ target: 'skill', name: skill.name, ...(workspace === '' ? {} : { workspace }) })
   }, [doOpen, workspace])
+
+  const copySkill = useCallback(async (skill: SkillRowView): Promise<void> => {
+    setBusy(true)
+    try {
+      const result = await injected.copy(skill.name, workspace === '' ? undefined : { workspace })
+      show(true, t('copiedPersonal').replace('{name}', result.name))
+      setReload(value => value + 1)
+    } catch (error) {
+      const message = String(error instanceof Error ? error.message : error)
+      show(false, message.includes('already exists') ? t('copyExists') : `${t('failed')}: ${message}`)
+    } finally {
+      setBusy(false)
+    }
+  }, [injected, show, t, workspace])
 
   const openAddRoot = useCallback((): void => {
     setAddRoot({ kind: 'git', value: '' })
@@ -593,225 +708,360 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected }): Re
   const needle = query.trim().toLowerCase()
   const sourceKeyOf = (skill: SkillRowView): string => skill.agent ?? skill.source
   const sourceLabelOf = (skill: SkillRowView): string => skill.agentLabel ?? t(SOURCE_KEYS[skill.source] ?? 'sourceCustom')
-  const isEnabled = (skill: SkillRowView): boolean =>
-    skill.invocation.modelInvocable || skill.invocation.userInvocable
+  const isEnabled = skillEnabled
+  const sourceCounts = new Map<string, number>()
+  for (const row of skills ?? []) {
+    const id = sourceKeyOf(row)
+    sourceCounts.set(id, (sourceCounts.get(id) ?? 0) + 1)
+  }
+  const effectiveSource = sourceCounts.has(sourceFilter) ? sourceFilter : 'all'
+  const productSkills = (skills ?? []).filter(skill => skill.source === 'product')
+  const moduleCounts = new Map<string, { name: string; count: number }>()
+  for (const skill of productSkills) {
+    if (!skill.product) continue
+    const current = moduleCounts.get(skill.product.id) ?? { name: skill.product.name, count: 0 }
+    moduleCounts.set(skill.product.id, { name: skill.product.name, count: current.count + 1 })
+  }
+  const effectiveModule = moduleCounts.has(moduleFilter) ? moduleFilter : 'all'
+  const captionOf = (skill: SkillRowView): string => {
+    if (!skill.product) return sourceLabelOf(skill)
+    if (effectiveSource === 'product' && effectiveModule !== 'all') return ''
+    if (effectiveSource === 'product') return skill.product.name
+    return t('sourceProduct') + ' · ' + skill.product.name
+  }
   const filtered = skills === null ? [] : skills.filter(skill =>
-    (sourceFilter === 'all' || sourceKeyOf(skill) === sourceFilter)
-    && (needle === '' || skill.name.toLowerCase().includes(needle) || skill.description.toLowerCase().includes(needle)))
+    (effectiveSource === 'all' || sourceKeyOf(skill) === effectiveSource)
+    && (effectiveSource !== 'product' || effectiveModule === 'all' || skill.product?.id === effectiveModule)
+    && (status === 'all' || (status === 'on' && isEnabled(skill)) || (status === 'off' && !isEnabled(skill))
+      || (status === 'editable' && skill.editable) || policyTag(skill).key === status)
+    && needle.split(/\s+/).every(term => [skill.name, skill.product?.title ?? '', skill.product?.name ?? '', skill.description, skill.whenToUse ?? '', sourceLabelOf(skill)].some(text => text.toLowerCase().includes(term))))
   const enabledCount = filtered.filter(isEnabled).length
-  const hasDisabled = enabledCount < filtered.length
+  const available = filtered.filter(skill => skill.policyEditable)
+  const chosen = available.filter(skill => selected?.includes(skill.name))
+  const rootLabel = roots?.find(root => root.id === confirmRootId)?.label
+  const detail = skills?.find(skill => skill.name === editor?.name)
+  const select = useCallback((skill: SkillRowView): void => setSelected((current) => {
+    if (!current) return null
+    if (current.includes(skill.name)) return current.filter(name => name !== skill.name)
+    return [...current, skill.name]
+  }), [])
+  const changeWorkspace = useCallback((id: string): void => {
+    if (id === target) return
+    generation.current++
+    if (!switching) {
+      savedViews.current.set(workspace, {
+        query, status, source: effectiveSource, top: scroll.current?.scrollTop ?? 0,
+      })
+    }
+    setTarget(id)
+  }, [effectiveSource, query, status, switching, target, workspace])
+  const changeSource = useCallback((id: string): void => {
+    setSourceFilter(id)
+    if (selected) setSelected([])
+  }, [selected])
+  const changeStatus = useCallback((id: string): void => {
+    setStatus(id)
+    if (selected) setSelected([])
+  }, [selected])
+  const toggleBatch = useCallback((): void => {
+    setSelected(selected ? null : [])
+  }, [selected])
+  const toggleSkill = useCallback((row: SkillRowView): void => {
+    void changePolicy([row], !isEnabled(row))
+  }, [changePolicy])
+  const copySkillRow = useCallback((row: SkillRowView): void => {
+    void copySkill(row)
+  }, [copySkill])
+  const changeAddRootKind = useCallback((kind: AddRootState['kind']): void => {
+    setAddRoot(current => current === null ? current : { ...current, kind })
+  }, [])
+  const startEdit = useCallback((): void => {
+    if (editor === null) return
+    setEditor({ ...editor, mode: 'edit' })
+    setPreview(false)
+  }, [editor])
+  const copyCommand = useCallback(async (): Promise<void> => {
+    if (editor === null) return
+    try {
+      await navigator.clipboard.writeText('/' + editor.name)
+      show(true, t('copied'))
+    } catch (_clipboardDenied) {
+      show(false, t('copyFailed'))
+    }
+  }, [editor, show, t])
+  const copyDetail = useCallback((): void => {
+    if (detail) void copySkill(detail)
+  }, [copySkill, detail])
+  const changeImportKind = useCallback((kind: ImportState['kind']): void => {
+    setImportState(current => current === null ? current : { ...current, kind })
+  }, [])
+  const changeImportDest = useCallback((value: string): void => {
+    setImportState(current => current === null ? current : {
+      ...current, dest: value === 'user' ? 'user' : 'workspace', destId: value === 'user' ? '' : value,
+    })
+  }, [])
+  const changeImportConflict = useCallback((conflict: ImportState['conflict']): void => {
+    setImportState(current => current === null ? current : { ...current, conflict })
+  }, [])
+  const enableChosen = useCallback((): void => {
+    void changePolicy(chosen.filter(row => !isEnabled(row)), true)
+  }, [changePolicy, chosen])
+  const disableChosen = useCallback((): void => {
+    void changePolicy(chosen.filter(row => isEnabled(row)), false)
+  }, [changePolicy, chosen])
   const sources = skills === null ? [] : [...new Map(skills.map(skill => [sourceKeyOf(skill), sourceLabelOf(skill)])).entries()]
-    .map(([id, label]) => ({ id, label }))
+    .map(([id, label]) => ({ id, label, count: sourceCounts.get(id) ?? 0 }))
 
   return (
     <div className="dpc-pane">
-      <div className="dpc-paneTop">
-        <div className="dpc-head">
-          <IconSkill aria-hidden="true" />
-          <h3>{t('skillsTitle')}</h3>
-          <span className="dpc-spacer" />
-          <Button variant="ghost" size="sm" onClick={openUserSkills}>{t('openUserSkills')}</Button>
-          <Button variant="ghost" size="sm" onClick={openImport}>{t('importSkills')}</Button>
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={workspace !== ''}
-            title={workspace !== '' ? t('importCreateHint') : undefined}
-            onClick={openCreate}
-          >
-            {t('newSkill')}
-          </Button>
-        </div>
-        <FeedbackToast feedback={feedback} onDone={clear} />
-
-        <div className="dpc-listHead">
-          {skills !== null && (
-            <span className="dpc-count" title={`${enabledCount}/${filtered.length}`}>
-              <span className="dpc-countOn">{enabledCount}</span>
-              <span className="dpc-countSep">/</span>
-              <span className="dpc-countTotal" data-has-off={hasDisabled ? 'true' : undefined}>{filtered.length}</span>
-            </span>
-          )}
-          <span className="dpc-spacer" />
-          {workspaces !== null && workspaces.supported && (
-            <select
-              className="dpc-toolbarSelect"
-              aria-label={t('workspaceLabel')}
-              title={t('workspaceLabel')}
-              value={workspace}
-              onChange={(event) => { setSourceFilter('all'); setWorkspace(event.target.value) }}
+      <FeedbackToast feedback={feedback} onDone={clear} />
+      <div className="dpc-catalog" hidden={editor !== null}>
+        <div className="dpc-paneTop">
+          <div className="dpc-head">
+            <IconSkill aria-hidden="true" />
+            <h3>{t('skillsTitle')}</h3>
+            <span className="dpc-spacer" />
+            <Button variant="ghost" size="sm" onClick={openUserSkills}>{t('openUserSkills')}</Button>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={openImport}>{t('importSkills')}</Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={busy || workspace !== ''}
+              title={workspace !== '' ? t('importCreateHint') : undefined}
+              onClick={openCreate}
             >
-              <option value="">{t('workspaceAll')}</option>
-              {workspaces.items.map(item => (
-                <option key={item.id} value={item.id} disabled={!item.available}>
-                  {item.title}{item.available ? '' : ` (${t('workspaceMissing')})`}
-                </option>
+              {t('newSkill')}
+            </Button>
+          </div>
+
+
+          <div className="dpc-listHead dpc-search">
+            <input
+              className="dpc-toolbarSearch"
+              type="search" disabled={switching}
+              placeholder={t('searchSkills')}
+              aria-label={t('searchSkills')}
+              value={query}
+              onChange={(event) => { setQuery(event.target.value); if (selected) setSelected([]) }}
+            />
+            <button type="button" className="dpc-refresh" aria-label={t('refresh')} title={t('refresh')} disabled={busy} onClick={() => setReload(value => value + 1)}>
+              <IconRefresh size={14} aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="dpc-filters">
+            {workspaces?.supported && <Choice label={t('workspaceLabel')} value={target} disabled={writing || rootBusy}
+              options={[{ id: '', label: t('workspaceAll') }, ...workspaces.items.map(item => ({
+                id: item.id, label: item.available ? item.title : item.title + ' · ' + t('workspaceMissing'), disabled: !item.available,
+              }))]} onChange={changeWorkspace} />}
+            <Choice label={t('source')} value={effectiveSource} disabled={switching}
+              options={[{ id: 'all', label: t('allSources'), count: skills?.length ?? 0 }, ...sources]}
+              onChange={changeSource} />
+            <Choice label={t('allStates')} value={status} disabled={switching}
+              options={[{ id: 'all', label: t('allStates') }, { id: 'on', label: t('activeCount') }, { id: 'off', label: t('skillDisabled') },
+                ...['skillUserOnly', 'skillModelOnly', 'editable'].map(id => ({ id, label: t(id) }))]}
+              onChange={changeStatus} />
+          </div>
+          {effectiveSource === 'product' && moduleCounts.size > 0 && <div className="dpc-chips">
+            <button type="button" className="dpc-chip" data-active={effectiveModule === 'all' ? 'true' : undefined}
+              onClick={() => { setModuleFilter('all'); if (selected) setSelected([]) }}>{t('allModules')} {productSkills.length}</button>
+            {[...moduleCounts.entries()].map(([id, item]) => (
+              <button type="button" key={id} className="dpc-chip" data-active={effectiveModule === id ? 'true' : undefined}
+                onClick={() => { setModuleFilter(id); if (selected) setSelected([]) }}>{item.name} {item.count}</button>
+            ))}
+          </div>}
+          <div className="dpc-listHead">
+            <span className="dpc-count" role="status">{t('totalCount')} {filtered.length} · {t('activeCount')} {enabledCount}
+              {switching && <span className="dpc-loading">{t('loading')}</span>}
+            </span>
+            <span className="dpc-spacer" />
+            <Button size="sm" variant="ghost" disabled={busy} onClick={toggleBatch}>{selected ? t('cancel') : t('batch')}</Button>
+            <div className="dpc-segments">
+              {['list', 'cards'].map(view => <button type="button" key={view} className="dpc-segment" aria-pressed={cards === (view === 'cards')}
+                data-active={cards === (view === 'cards') || undefined} onClick={() => {
+                  setCards(view === 'cards')
+                  try { localStorage.setItem('zharness.skills.view', view) }
+                  catch (_storageUnavailable) { show(false, t('storageError')) }
+                }}>{t(view)}</button>)}
+            </div>
+          </div>
+          {selected && <div className="dpc-listHead">
+            <label><input type="checkbox" disabled={busy || !available.length} checked={!!available.length && available.length === chosen.length}
+              onChange={e => setSelected(e.target.checked ? available.map(row => row.name) : [])} /> {t('selectAll')} ({chosen.length})</label>
+            <span className="dpc-spacer" />
+            <Button variant="outline" size="sm" disabled={busy || !chosen.some(row => !isEnabled(row))}
+              onClick={enableChosen}>{t('enableAction')} ({chosen.filter(row => !isEnabled(row)).length})</Button>
+            <Button variant="outline" size="sm" disabled={busy || !chosen.some(row => isEnabled(row))}
+              onClick={disableChosen}>{t('disableAction')} ({chosen.filter(row => isEnabled(row)).length})</Button>
+          </div>}
+        </div>
+
+        <div className="dpc-scroll" ref={scroll} aria-busy={switching}>
+          {skills === null && <p className="dpc-empty">{t('loading')}</p>}
+          {skills !== null && filtered.length === 0 && <p className="dpc-empty">{skills.length === 0 ? t('emptySkills') : t('noMatch')}</p>}
+          {skills !== null && filtered.length > 0 && (
+            <ul className={cards ? 'dpc-cards' : 'dpc-rows'}>
+              {filtered.map(skill => (
+                <SkillCard
+                  key={`${skill.source}/${skill.name}`}
+                  skill={skill}
+                  t={t}
+                  busy={busy}
+                  sourceLabel={captionOf(skill)}
+                  onOpen={openSkillCard}
+                  onDelete={confirmDeleteSkill}
+                  selecting={selected !== null}
+                  selected={selected?.includes(skill.name) ?? false}
+                  select={select}
+                  onToggle={toggleSkill}
+                  onOpenFolder={openSkillFolder}
+                  onCopy={copySkillRow}
+                  {...(props.onOpenMcp ? { onOpenMcp: props.onOpenMcp } : {})}
+                />
               ))}
-            </select>
+            </ul>
           )}
-          <input
-            className="dpc-toolbarSearch"
-            type="search"
-            placeholder={t('searchSkills')}
-            aria-label={t('searchSkills')}
-            value={query}
-            onChange={event => setQuery(event.target.value)}
-          />
-          <button type="button" className="dpc-refresh" aria-label={t('refresh')} title={t('refresh')} disabled={busy} onClick={() => setReload(value => value + 1)}>
-            <IconRefresh size={14} aria-hidden="true" />
-          </button>
-        </div>
 
-        {sources.length > 1 && (
-          <div className="dpc-chips" role="group" aria-label={t('source')}>
-            {[{ id: 'all', label: t('filterAll') }, ...sources].map(chip => (
-              <button
-                key={chip.id}
-                type="button"
-                className="dpc-chip"
-                data-active={sourceFilter === chip.id ? 'true' : undefined}
-                onClick={() => setSourceFilter(chip.id)}
-              >
-                {chip.label}
-              </button>
-            ))}
+          <div className="dpc-listHead dpc-rootsHead">
+            <h3>{t('rootsTitle')}</h3>
+            {roots !== null && <span className="dpc-count"><span className="dpc-countTotal">{roots.length}</span></span>}
+            <span className="dpc-spacer" />
+            {addRoot === null && (
+              <Button variant="ghost" size="sm" onClick={openAddRoot}>{t('addRoot')}</Button>
+            )}
           </div>
-        )}
-      </div>
-
-      <div className="dpc-scroll">
-        {skills === null && <p className="dpc-empty">{t('loading')}</p>}
-        {skills !== null && filtered.length === 0 && <p className="dpc-empty">{skills.length === 0 ? t('emptySkills') : t('noMatch')}</p>}
-        {skills !== null && filtered.length > 0 && (
-          <ul className="dpc-cards">
-            {filtered.map(skill => (
-              <SkillCard
-                key={`${skill.source}/${skill.name}`}
-                skill={skill}
-                t={t}
-                busy={busy}
-                sourceLabel={sourceLabelOf(skill)}
-                onOpen={openSkillCard}
-                onDelete={confirmDeleteSkill}
-                onToggle={toggleSkill}
-                onOpenFolder={openSkillFolder}
-              />
-            ))}
-          </ul>
-        )}
-
-        <div className="dpc-listHead dpc-rootsHead">
-          <h3>{t('rootsTitle')}</h3>
-          {roots !== null && <span className="dpc-count"><span className="dpc-countTotal">{roots.length}</span></span>}
-          <span className="dpc-spacer" />
-          {addRoot === null && (
-            <Button variant="ghost" size="sm" onClick={openAddRoot}>{t('addRoot')}</Button>
+          <p className="dpc-intro">{t('rootsIntro')}</p>
+          {roots === null && <p className="dpc-empty">{t('loading')}</p>}
+          {roots !== null && roots.length === 0 && <p className="dpc-empty">{t('emptyRoots')}</p>}
+          {roots !== null && roots.length > 0 && (
+            <ul className="dpc-roots">
+              {roots.map(root => (
+                <RootRow
+                  key={root.id}
+                  root={root}
+                  t={t}
+                  rootBusy={rootBusy}
+                  onOpenFolder={openRootFolder}
+                  onDelete={confirmDeleteRoot}
+                />
+              ))}
+            </ul>
           )}
-        </div>
-        <p className="dpc-intro">{t('rootsIntro')}</p>
-        {roots === null && <p className="dpc-empty">{t('loading')}</p>}
-        {roots !== null && roots.length === 0 && <p className="dpc-empty">{t('emptyRoots')}</p>}
-        {roots !== null && roots.length > 0 && (
-          <ul className="dpc-roots">
-            {roots.map(root => (
-              <RootRow
-                key={root.id}
-                root={root}
-                t={t}
-                rootBusy={rootBusy}
-                onOpenFolder={openRootFolder}
-                onDelete={confirmDeleteRoot}
-              />
-            ))}
-          </ul>
-        )}
-        {addRoot !== null && (
-          <div className="dpc-form dpc-addRoot">
-            <div className="dpc-addRootRow">
-              <select
-                className="dpc-select"
-                aria-label={t('rootKind')}
-                value={addRoot.kind}
-                onChange={event => setAddRoot({ ...addRoot, kind: event.target.value as AddRootState['kind'] })}
-              >
-                <option value="git">GitHub</option>
-                <option value="local">{t('rootLocal')}</option>
-              </select>
-              <input
-                className="dpc-input"
-                type="text"
-                placeholder={addRoot.kind === 'git' ? 'https://github.com/anthropics/skills' : t('rootLocalPlaceholder')}
-                aria-label={t('rootPlaceholder')}
-                value={addRoot.value}
-                autoFocus
-                onChange={event => setAddRoot({ ...addRoot, value: event.target.value })}
-                onKeyDown={(event) => { if (event.key === 'Enter') void doAddRoot() }}
-              />
-              <Button variant="primary" size="sm" disabled={rootBusy || addRoot.value.trim() === ''} onClick={onAddRootClick}>{t('add')}</Button>
-              <Button variant="ghost" size="sm" disabled={rootBusy} onClick={cancelAddRoot}>{t('cancel')}</Button>
+          {addRoot !== null && (
+            <div className="dpc-form dpc-addRoot">
+              <div className="dpc-addRootRow">
+                <Choice<AddRootState['kind']> label={t('rootKind')} value={addRoot.kind}
+                  options={[{ id: 'git', label: 'GitHub' }, { id: 'local', label: t('rootLocal') }]}
+                  onChange={changeAddRootKind} />
+                <input
+                  className="dpc-input"
+                  type="text"
+                  placeholder={addRoot.kind === 'git' ? 'https://github.com/anthropics/skills' : t('rootLocalPlaceholder')}
+                  aria-label={t('rootPlaceholder')}
+                  value={addRoot.value}
+                  autoFocus
+                  onChange={event => setAddRoot({ ...addRoot, value: event.target.value })}
+                  onKeyDown={(event) => { if (event.key === 'Enter') void doAddRoot() }}
+                />
+                <Button variant="primary" size="sm" disabled={rootBusy || addRoot.value.trim() === ''} onClick={onAddRootClick}>{t('add')}</Button>
+                <Button variant="ghost" size="sm" disabled={rootBusy} onClick={cancelAddRoot}>{t('cancel')}</Button>
+              </div>
+              <p className="dpc-intro">{addRoot.kind === 'git' ? t('rootGitHint') : t('rootLocalHint')}</p>
+              {formError !== null && <p className="dpc-formError">{formError}</p>}
             </div>
-            <p className="dpc-intro">{addRoot.kind === 'git' ? t('rootGitHint') : t('rootLocalHint')}</p>
-            {formError !== null && <p className="dpc-formError">{formError}</p>}
-          </div>
-        )}
-      </div>
+          )}
+        </div>
 
-      <Modal
-        open={editor !== null}
-        onClose={closeEditor}
-        title={editor === null ? '' : editor.mode === 'create' ? t('newSkill') : editor.mode === 'edit' ? t('editSkill') : t('viewSkill')}
-        className="dpc-modalForm"
-        contentClassName="dpc-modalScroll"
-      >
-        {editor !== null && (
+      </div>
+      {editor !== null && (
+        <section className="dpc-scroll dpc-detail" key={editor.mode}>
+          <div className="dpc-cardRow">
+            <Button variant="ghost" autoFocus disabled={busy} onClick={closeEditor}>← {t('back')}</Button>
+            <span className="dpc-spacer" />
+            {detail && <span className="dpc-tag">{sourceLabelOf(detail)}</span>}
+            {readOnly && detail?.editable && <Button variant="outline" size="sm" onClick={startEdit}>{t('edit')}</Button>}
+          </div>
           <div className="dpc-form">
-            <label className="dpc-label">
-              <span>{t('skillName')}</span>
-              <input
-                className="dpc-input"
-                value={editor.name}
-                disabled={readOnly || editor.mode === 'edit'}
-                onChange={event => setEditor({ ...editor, name: event.target.value })}
-              />
-            </label>
-            <label className="dpc-label">
-              <span>{t('skillDescription')}</span>
-              <input
-                className="dpc-input"
-                value={editor.description}
-                disabled={readOnly}
-                onChange={event => setEditor({ ...editor, description: event.target.value })}
-              />
-            </label>
-            <label className="dpc-label">
-              <span>{t('skillWhenToUse')}</span>
-              <input
-                className="dpc-input"
-                value={editor.whenToUse}
-                disabled={readOnly}
-                onChange={event => setEditor({ ...editor, whenToUse: event.target.value })}
-              />
-            </label>
-            <div className="dpc-checks">
-              <label>
+            {readOnly ? <>
+              <h3>{detail?.product?.title ?? editor.name}</h3>
+              <p>{editor.description}</p>
+              <div className="dpc-facts">
+                <strong>{t('scenarios')}</strong>
+                <p>{editor.whenToUse || (detail?.product ? editor.description : t('useDescription'))}</p>
+                <strong>{t('invoke')}</strong>
+                <div>
+                  {detail?.invocation.modelInvocable && <p>{t('automatic')}</p>}
+                  {detail && !isEnabled(detail) && <p>{t('skillDisabled')}</p>}
+                  {detail?.invocation.userInvocable && <div className="dpc-cardRow">
+                    <code>/{editor.name}</code>
+                    <Button size="sm" variant="ghost" onClick={copyCommand}>{t('copyCommand')}</Button>
+                  </div>}
+                </div>
+                <strong>{t('source')}</strong><span>{detail && sourceLabelOf(detail)}{detail?.product && ' · ' + detail.product.name + ' v' + detail.product.version} · {workspaces?.items.find(item => item.id === workspace)?.title ?? t('workspaceAll')}</span>
+                {detail?.product && (detail.product.services?.length || detail.product.servers.length > 0) && <>
+                  <strong>{t('relatedServers')}</strong>
+                  <span>{(detail.product.services ?? detail.product.servers.map(serverName => ({ serverName, state: 'unavailable' as const }))).map((item) => {
+                    const lastError = 'lastError' in item ? item.lastError : undefined
+                    return `${detail.product?.name ?? item.serverName} · ${t('runtime-' + item.state)}${lastError ? ' · ' + t(mcpErrorKey(lastError)) : ''}`
+                  }).join('；')}</span>
+                </>}
+                {detail?.copyable && <><strong>{t('copyAsPersonal')}</strong>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={copyDetail}>{t('copyAsPersonal')}</Button></>}
+              </div>
+              {detail?.invocation.modelInvocable && <details className="dpc-format">
+                <summary>{t('modelPreview')}</summary>
+                <p className="dpc-formatHint">{t('previewNote')}</p>
+                <p><code>{editor.name}</code> · {editor.preview}</p>
+              </details>}
+            </> : <>
+              <label className="dpc-label">
+                <span>{t('skillName')}</span>
                 <input
-                  type="checkbox"
-                  checked={editor.modelInvocable}
-                  disabled={readOnly}
-                  onChange={event => setEditor({ ...editor, modelInvocable: event.target.checked })}
+                  className="dpc-input"
+                  value={editor.name}
+                  disabled={readOnly || editor.mode === 'edit'}
+                  onChange={event => setEditor({ ...editor, name: event.target.value })}
                 />
-                {t('modelInvocable')}
               </label>
-              <label>
+              <label className="dpc-label">
+                <span>{t('skillDescription')}</span>
                 <input
-                  type="checkbox"
-                  checked={editor.userInvocable}
+                  className="dpc-input"
+                  value={editor.description}
                   disabled={readOnly}
-                  onChange={event => setEditor({ ...editor, userInvocable: event.target.checked })}
+                  onChange={event => setEditor({ ...editor, description: event.target.value })}
                 />
-                {t('userInvocable')}
               </label>
-            </div>
+              <label className="dpc-label">
+                <span>{t('skillWhenToUse')}</span>
+                <input
+                  className="dpc-input"
+                  value={editor.whenToUse}
+                  disabled={readOnly}
+                  onChange={event => setEditor({ ...editor, whenToUse: event.target.value })}
+                />
+              </label>
+              <div className="dpc-checks">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={editor.modelInvocable}
+                    disabled={readOnly}
+                    onChange={event => setEditor({ ...editor, modelInvocable: event.target.checked })}
+                  />
+                  {t('modelInvocable')}
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={editor.userInvocable}
+                    disabled={readOnly}
+                    onChange={event => setEditor({ ...editor, userInvocable: event.target.checked })}
+                  />
+                  {t('userInvocable')}
+                </label>
+              </div>
+            </>}
             <div className="dpc-label">
               <div className="dpc-cardRow">
                 <span>{t('skillContent')}</span>
@@ -843,14 +1093,14 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected }): Re
               {!readOnly && <Button variant="primary" disabled={busy} onClick={onSaveClick}>{t('save')}</Button>}
             </div>
           </div>
-        )}
-      </Modal>
+        </section>
+      )}
 
       <Modal
         open={confirmName !== null}
         onClose={closeConfirmDelete}
         title={t('confirmDelete')}
-        description={confirmName ?? undefined}
+        {...(confirmName === null ? {} : { description: confirmName })}
         footer={
           <>
             <Button variant="ghost" onClick={closeConfirmDelete}>{t('cancel')}</Button>
@@ -865,7 +1115,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected }): Re
         open={confirmRootId !== null}
         onClose={closeConfirmRoot}
         title={t('confirmRemoveRoot')}
-        description={roots?.find(root => root.id === confirmRootId)?.label ?? undefined}
+        {...(rootLabel === undefined ? {} : { description: rootLabel })}
         footer={
           <>
             <Button variant="ghost" onClick={closeConfirmRoot}>{t('cancel')}</Button>
@@ -886,18 +1136,12 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected }): Re
         {importState !== null && (
           <div className="dpc-form">
             <p className="dpc-intro">{t('skillImportIntro')}</p>
-            <label className="dpc-label">
+            <div className="dpc-label">
               <span>{t('importSourceKind')}</span>
-              <select
-                className="dpc-select"
-                value={importState.kind}
-                onChange={event => setImportState({ ...importState, kind: event.target.value as ImportState['kind'] })}
-              >
-                <option value="zip">{t('importKindZip')}</option>
-                <option value="folder">{t('importKindFolder')}</option>
-                <option value="file">{t('importKindFile')}</option>
-              </select>
-            </label>
+              <Choice<ImportState['kind']> label={t('importSourceKind')} value={importState.kind}
+                options={[{ id: 'zip', label: t('importKindZip') }, { id: 'folder', label: t('importKindFolder') }, { id: 'file', label: t('importKindFile') }]}
+                onChange={changeImportKind} />
+            </div>
             {importState.kind === 'zip' ? (
               <div className="dpc-label">
                 <div className="dpc-cardRow">
@@ -924,33 +1168,18 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected }): Re
                 />
               </label>
             )}
-            <label className="dpc-label">
+            <div className="dpc-label">
               <span>{t('importDest')}</span>
-              <select
-                className="dpc-select"
-                value={importState.dest === 'user' ? 'user' : importState.destId}
-                onChange={(event) => {
-                  const value = event.target.value
-                  setImportState({ ...importState, dest: value === 'user' ? 'user' : 'workspace', destId: value === 'user' ? '' : value })
-                }}
-              >
-                <option value="user">{t('importDestUser')}</option>
-                {(workspaces?.items ?? []).filter(item => item.available).map(item => (
-                  <option key={item.id} value={item.id}>{item.title}</option>
-                ))}
-              </select>
-            </label>
-            <label className="dpc-label">
+              <Choice label={t('importDest')} value={importState.dest === 'user' ? 'user' : importState.destId}
+                options={[{ id: 'user', label: t('importDestUser') }, ...(workspaces?.items ?? []).filter(item => item.available).map(item => ({ id: item.id, label: item.title }))]}
+                onChange={changeImportDest} />
+            </div>
+            <div className="dpc-label">
               <span>{t('importConflict')}</span>
-              <select
-                className="dpc-select"
-                value={importState.conflict}
-                onChange={event => setImportState({ ...importState, conflict: event.target.value as ImportState['conflict'] })}
-              >
-                <option value="skip">{t('conflictSkip')}</option>
-                <option value="overwrite">{t('conflictOverwrite')}</option>
-              </select>
-            </label>
+              <Choice<ImportState['conflict']> label={t('importConflict')} value={importState.conflict}
+                options={[{ id: 'skip', label: t('conflictSkip') }, { id: 'overwrite', label: t('conflictOverwrite') }]}
+                onChange={changeImportConflict} />
+            </div>
             {importError !== null && <p className="dpc-formError">{importError}</p>}
             {importOutcome !== null && (
               <div className="dpc-importResult">

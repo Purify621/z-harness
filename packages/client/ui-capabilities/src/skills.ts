@@ -5,7 +5,7 @@
  * land in the catalog without any restart.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -75,6 +75,68 @@ export function writeSkill(input: SkillInput, dshHome?: string): string {
   return file
 }
 
+/**
+ * Choose a free user-root name for a personal copy. Product skills outrank
+ * user skills, so a same-name copy would stay hidden in the catalog.
+ * @param base - original skill name.
+ * @param dshHome - optional DSH_HOME override.
+ * @returns a kebab-case name that is unused under the user skills root.
+ */
+export function personalCopyName(base: string, dshHome?: string): string {
+  if (!SKILL_NAME_RE.test(base)) throw new Error('name must be kebab-case (a-z, 0-9, dashes)')
+  const root = userSkillsDir(dshHome)
+  let candidate = `${base}-personal`
+  let suffix = 2
+  while (existsSync(join(root, candidate))) {
+    candidate = `${base}-personal-${suffix}`
+    suffix += 1
+  }
+  return candidate
+}
+
+function copiedFiles(dir: string): string[] {
+  const files: string[] = []
+  for (const entry of readdirSync(dir)) {
+    const path = join(dir, entry)
+    if (statSync(path).isDirectory()) files.push(...copiedFiles(path))
+    else files.push(path)
+  }
+  return files
+}
+
+/**
+ * Copy a read-only skill directory into the user root so the copy can be edited.
+ * The copied SKILL.md `name` is rewritten to the destination name, and `$original`
+ * references in Markdown and YAML files follow that new name. References to other
+ * skills stay unchanged.
+ * @param sourceDir - existing skill folder that contains SKILL.md.
+ * @param name - destination skill name; must match the skill grammar.
+ * @param dshHome - optional DSH_HOME override.
+ * @returns the written destination directory.
+ */
+export function copySkillDirectory(sourceDir: string, name: string, dshHome?: string): string {
+  if (!SKILL_NAME_RE.test(name)) throw new Error('name must be kebab-case (a-z, 0-9, dashes)')
+  const sourceFile = join(sourceDir, 'SKILL.md')
+  if (!existsSync(sourceFile)) throw new Error('skill source is missing SKILL.md')
+  const dest = skillDir(name, dshHome)
+  if (existsSync(dest)) throw new Error('skill already exists')
+  mkdirSync(userSkillsDir(dshHome), { recursive: true })
+  cpSync(sourceDir, dest, { recursive: true })
+  const copied = readFileSync(join(dest, 'SKILL.md'), 'utf8')
+  const original = copied.match(/^name:\s*["']?([a-z0-9]+(?:-[a-z0-9]+)*)["']?\s*$/m)?.[1]
+  writeFileSync(join(dest, 'SKILL.md'), copied.replace(/^name:\s*.+$/m, `name: ${name}`), 'utf8')
+  if (original !== undefined && original !== name) {
+    const token = new RegExp(`\\$${original}(?![a-z0-9-])`, 'g')
+    for (const file of copiedFiles(dest)) {
+      if (!/\.(md|ya?ml)$/i.test(file)) continue
+      const text = readFileSync(file, 'utf8')
+      const next = text.replace(token, `$${name}`)
+      if (next !== text) writeFileSync(file, next, 'utf8')
+    }
+  }
+  return dest
+}
+
 /** Delete a user skill directory. Returns false when it does not exist. */
 export function deleteSkill(name: string, dshHome?: string): boolean {
   if (!SKILL_NAME_RE.test(name)) return false
@@ -87,32 +149,11 @@ export function deleteSkill(name: string, dshHome?: string): boolean {
 }
 
 /**
- * Flip one skill file's load policy by editing only the two invocation keys
- * in its frontmatter — `disable-model-invocation: true` plus
- * `user-invocable: false` together take the skill out of both the model and
- * the human catalogs on every standard-provider surface; enabling removes
- * both keys (defaults permit both surfaces). Works on any file-backed skill
- * (user, project, agent, bundled, custom); the rest of the file, including
- * custom keys, ordering, and body, survives byte-for-byte.
- */
-export function setSkillPolicy(file: string, enabled: boolean): void {
-  const text = readFileSync(file, 'utf8')
-  const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)
-  if (match === null) throw new Error('skill file has no frontmatter block')
-  const newline = text.includes('\r\n---') ? '\r\n' : '\n'
-  const body = text.slice(match[0].length)
-  const lines = match[1].split(/\r?\n/)
-  const kept = lines.filter(line => !/^(disable-model-invocation|user-invocable):/.test(line))
-  if (!enabled) kept.push('disable-model-invocation: true', 'user-invocable: false')
-  writeFileSync(file, `---${newline}${kept.join(newline)}${newline}---${body}`, 'utf8')
-}
-
-/**
  * Edit an existing skill file in place — for skills that do not live in the
  * user root (market/custom repositories). Only the keys the editor owns
  * (name, description, whenToUse, the two invocation flags) are rewritten;
  * every other frontmatter key — license, allowed-tools, anything a
- * repository ships — survives in order, like setSkillPolicy. The body is
+ * repository ships — survives in order. The body is
  * replaced by the editor's content.
  */
 export function updateSkillFile(file: string, input: SkillInput): void {

@@ -1,17 +1,18 @@
 /** Settings “技能与 MCP” section: Skills and MCP as internal tabs.
  * Data arrives through the injected faces. */
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { CSS } from './css.ts'
 import { McpTab } from './McpTab.tsx'
 import type { McpInjected } from './McpTab.tsx'
 import { SkillsTab } from './SkillsTab.tsx'
 import type { SkillsInjected } from './SkillsTab.tsx'
-import type { Translate } from './index.ts'
+import type { Translate, CapabilitiesSectionProps } from './index.ts'
 
 export function CapabilitiesSection(props: {
   t: Translate
+  leaveGuard?: CapabilitiesSectionProps['leaveGuard']
   skills: SkillsInjected
   mcp: McpInjected
 }): ReactElement {
@@ -26,6 +27,7 @@ export function CapabilitiesSection(props: {
   // The skills page mounts immediately; a tab mounts only when first
   // selected, then stays mounted while hidden so drafts survive switching.
   const [visitedIds, setVisitedIds] = useState<ReadonlySet<string>>(() => new Set(['skills']))
+  const openMcp = useCallback((): void => { setActiveId('mcp') }, [])
 
   useEffect(() => {
     setVisitedIds((previous) => {
@@ -90,8 +92,8 @@ export function CapabilitiesSection(props: {
               hidden={!selected}
             >
               {row.id === 'skills'
-                ? <SkillsTab t={t} injected={skills} />
-                : <McpTab t={t} injected={mcp} />}
+                ? <SkillsTab t={t} injected={skills} onOpenMcp={openMcp} />
+                : <McpTab t={t} injected={mcp} leaveGuard={props.leaveGuard} />}
             </div>
           )
         })}

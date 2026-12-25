@@ -1,0 +1,5 @@
+interface:
+  display_name: "采购送货创建"
+  short_description: "按准确采购单号预检剩余可送明细，展示后取得确认，再创建并默认提交采购送货单后回查"
+  default_prompt: "使用 $purchase-send-create 根据这张采购单发起送货。"
+  kind: write

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Excel创建采购单"
+  short_description: "确认Excel识别结果后新建采购单或向已有空采购单安全导入明细"
+  default_prompt: "使用 $purchase-order-create-from-excel 读取并确认采购明细Excel；根据我的选择新建采购单，或把明细预检后导入我已有的空采购单，写入前必须再次确认。"
+  kind: write

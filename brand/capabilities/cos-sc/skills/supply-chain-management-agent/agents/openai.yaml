@@ -1,0 +1,5 @@
+interface:
+  display_name: "供应链治理"
+  short_description: "汇总交付风险、SLA、数据质量和仓库积压的只读管理工作流"
+  default_prompt: "使用 $supply-chain-management-agent 生成一份只读的供应链治理简报。"
+  kind: analysis

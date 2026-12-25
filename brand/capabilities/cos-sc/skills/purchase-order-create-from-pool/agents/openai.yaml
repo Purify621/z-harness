@@ -1,0 +1,5 @@
+interface:
+  display_name: "任务池创建采购单"
+  short_description: "按采购任务池物料和供应商创建一张采购单草稿"
+  default_prompt: "使用 $purchase-order-create-from-pool 按任务池物料给指定供应商创建采购单草稿。"
+  kind: write

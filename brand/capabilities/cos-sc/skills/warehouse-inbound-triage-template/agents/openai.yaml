@@ -1,0 +1,5 @@
+interface:
+  display_name: "仓储入库待办分流"
+  short_description: "按状态和老化区间分流提交、审批、过账以及异常仓储待办"
+  default_prompt: "使用 $warehouse-inbound-triage-template 生成今天的仓储入库待办清单。"
+  kind: analysis

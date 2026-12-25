@@ -1,6 +1,6 @@
 # 智界4.0 品牌层
 
-这份目录是相对上游 DeepSeek Harness 的产品品牌。Agent Loop、模型、MCP、Skill、Plugin、Subagent 和工具权限不在这里改。
+本目录管理智界 4.0 的产品标识、服务环境和[内置业务能力](capabilities/README.md)。业务清单和技能随产品分发，加载、连接、鉴权和工具权限仍由应用与插件负责。
 
 `product.json` 是显示名、标语、安装包名和应用 ID 的来源。`services.json` 是业务系统根地址和随包模型密钥。`logo.png` 是方形图形标。界面插件在 `packages/client/ui-brand-zharness`，启动 `web` 和 `desktop` profile 时自动叠加上去，并关掉官方品牌插件。
 

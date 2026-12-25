@@ -75,6 +75,7 @@ export interface McpRow {
 
 /** One row tagged with its layer. */
 export interface McpRowView extends McpRow {
+  product?: boolean
   scope: McpScope
   /** Profile rows only: a global row with the same id composes after this one and wins. */
   shadowed?: boolean

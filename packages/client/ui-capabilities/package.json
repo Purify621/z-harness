@@ -45,12 +45,14 @@
   "scripts": {
     "bundle": "node scripts/build-node.mjs && node scripts/build-client.mjs && node scripts/verify-bundle.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:host": "vitest run --config vitest.host.config.mjs",
     "test": "vitest run --passWithNoTests"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~"
   },
   "dependencies": {
+    "@deepseek-ai/dsh-mcp-client": "workspace:*",
     "@deepseek-ai/dsh-skill-filesystem": "workspace:*",
     "dompurify": "^3.4.13",
     "fflate": "^0.8.2",

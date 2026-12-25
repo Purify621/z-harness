@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "packages": [
+    {
+      "id": "cos-cost",
+      "enabled": true
+    },
+    {
+      "id": "cos-sc",
+      "enabled": true
+    },
+    {
+      "id": "cos-product",
+      "enabled": true
+    }
+  ]
+}

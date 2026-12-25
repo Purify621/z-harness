@@ -1,0 +1,5 @@
+interface:
+  display_name: "生产成本分析"
+  short_description: "追溯生产成本取价、领料来源，并预览将重算的生产单"
+  default_prompt: "使用 $cos-cost-production-analysis 查看这张生产成本电磁线单价的取价来源。"
+  kind: analysis

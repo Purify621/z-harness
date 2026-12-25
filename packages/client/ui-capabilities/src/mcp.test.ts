@@ -35,14 +35,14 @@ describe('validateMcpInput', () => {
       id: '',
       serverName: 'cost',
       transport: 'streamable-http',
-      url: 'http://10.10.0.231:18008/mcp',
+      url: 'http://10.10.0.233:18008/mcp',
       headers: { Authorization: '${credential:COS_TOKEN}' },
     })).toBeNull()
     expect(validateMcpInput({
       id: '',
       serverName: 'cost',
       transport: 'streamable-http',
-      url: 'http://10.10.0.231:18008/mcp',
+      url: 'http://10.10.0.233:18008/mcp',
       headers: { Authorization: '${env:COS_TOKEN}' },
     })).toContain('${credential:REF}')
   })

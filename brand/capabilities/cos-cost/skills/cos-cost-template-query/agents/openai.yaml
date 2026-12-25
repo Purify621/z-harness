@@ -1,0 +1,5 @@
+interface:
+  display_name: "成本模板查询"
+  short_description: "查询激活模板、明细取数规则、供应商和命中物料"
+  default_prompt: "使用 $cos-cost-template-query 查看当前激活成本模板的硅钢片取数规则。"
+  kind: query

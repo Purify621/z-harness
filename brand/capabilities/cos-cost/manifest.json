@@ -1,0 +1,21 @@
+{
+  "id": "cos-cost",
+  "name": "成本中心",
+  "version": "1.0.0",
+  "mcp": [
+    {
+      "serverName": "cos-cost",
+      "transport": "streamable-http",
+      "endpoint": "cos-cost",
+      "headers": {
+        "Authorization": "${credential:COS_TOKEN}"
+      },
+      "expandTemplates": true,
+      "toolLoading": "on-demand"
+    }
+  ],
+  "skills": {
+    "directory": "./skills",
+    "autoDiscover": true
+  }
+}

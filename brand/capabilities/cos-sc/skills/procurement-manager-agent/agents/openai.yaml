@@ -1,0 +1,5 @@
+interface:
+  display_name: "采购治理"
+  short_description: "采购风险价格合规采购任务池与SLA治理只读管理工作流"
+  default_prompt: "使用 $procurement-manager-agent 生成采购部风险、价格和SLA治理简报。"
+  kind: analysis

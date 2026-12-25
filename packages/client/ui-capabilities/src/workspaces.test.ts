@@ -6,7 +6,13 @@ import { listWorkspaces, resolveWorkspacePath } from './workspaces.ts'
 function hostWith(registry: unknown): CapabilitiesHost {
   return {
     webServer: { register: () => () => undefined },
-    skills: { list: async () => [], get: async () => undefined },
+    bail: () => undefined,
+    skills: {
+      catalogDescription: skill => skill.description,
+      registerDisabledFiles: () => () => undefined,
+      list: async () => [],
+      get: async () => undefined,
+    },
     get: (name: string) => (name === 'workspaceRegistry' ? registry : undefined),
   }
 }

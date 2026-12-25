@@ -1,0 +1,5 @@
+interface:
+  display_name: "成本单查询"
+  short_description: "按图号、订单、人员和时间查询报价、设计、生产成本单并统计数量"
+  default_prompt: "使用 $cos-cost-query 查询当前登录人本月修改的生产成本数量。"
+  kind: query

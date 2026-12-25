@@ -1,0 +1,5 @@
+interface:
+  display_name: "生产成本改单"
+  short_description: "预检并在确认后修改生产成本明细、完成状态、重算和领料数量"
+  default_prompt: "使用 $cos-cost-production-write 预检把这张生产成本的电磁线数量改掉，先不要写库。"
+  kind: write

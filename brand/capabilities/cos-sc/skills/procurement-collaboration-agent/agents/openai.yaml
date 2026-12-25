@@ -1,0 +1,5 @@
+interface:
+  display_name: "采购协同"
+  short_description: "采购催交、异常闭环、SLA任务和供应商消息草稿的专属工作流"
+  default_prompt: "使用 $procurement-collaboration-agent 生成今天的采购催交、异常和SLA跟进清单。"
+  kind: query

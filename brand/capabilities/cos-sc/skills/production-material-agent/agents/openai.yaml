@@ -1,0 +1,5 @@
+interface:
+  display_name: "生产物料"
+  short_description: "处理工单领料、生产退料、产成品入库和物料追溯"
+  default_prompt: "使用 $production-material-agent 查询这张工单的领料进度。"
+  kind: write

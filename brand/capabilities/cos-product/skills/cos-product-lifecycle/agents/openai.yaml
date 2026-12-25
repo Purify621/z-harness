@@ -1,0 +1,5 @@
+interface:
+  display_name: "产品全生命周期查询"
+  short_description: "智变系统产品全生命周期只读查询与追溯技能"
+  default_prompt: "使用 $cos-product-lifecycle 按序列号追溯产品台账、生产和售后。"
+  kind: query

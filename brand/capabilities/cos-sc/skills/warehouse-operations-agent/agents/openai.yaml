@@ -1,0 +1,5 @@
+interface:
+  display_name: "仓储作业"
+  short_description: "到货启批并点收、上架、库存查询、占用修复及ERP单步操作"
+  default_prompt: "使用 $warehouse-operations-agent 处理一张到货单的启批并点收或上架作业。"
+  kind: write

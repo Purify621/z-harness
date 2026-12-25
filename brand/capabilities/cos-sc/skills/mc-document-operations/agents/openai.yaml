@@ -1,0 +1,5 @@
+interface:
+  display_name: "物控单据操作"
+  short_description: "按准确物控计划预检运算、锁库、释放、下发采购池、同步或导入物料清单、核销待购和转工单，展示后取得确认再执行并回查"
+  default_prompt: "使用 $mc-document-operations 预检并在确认后运算这张物控计划。"
+  kind: write

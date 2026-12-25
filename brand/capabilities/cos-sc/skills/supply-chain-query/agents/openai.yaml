@@ -1,0 +1,5 @@
+interface:
+  display_name: "供应链综合查询"
+  short_description: "按工单、物料、据点、批次、物控计划和采购单做供应链只读查询，覆盖工单追溯、库存批次、物控缺料、在途、待办和审批实例"
+  default_prompt: "使用 $supply-chain-query 查询这张工单领了多少料。"
+  kind: query

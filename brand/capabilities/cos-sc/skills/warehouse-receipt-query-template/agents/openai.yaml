@@ -1,0 +1,5 @@
+interface:
+  display_name: "仓储入库单查询"
+  short_description: "按创建人、状态和业务单号查询采购入库单及完整物料明细"
+  default_prompt: "使用 $warehouse-receipt-query-template 查询指定创建人的未过账入库单。"
+  kind: query

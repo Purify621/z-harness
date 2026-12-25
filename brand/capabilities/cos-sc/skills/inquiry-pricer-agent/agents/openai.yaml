@@ -1,0 +1,5 @@
+interface:
+  display_name: "询价核价"
+  short_description: "处理询价、报价、比价、核价和价格库查询"
+  default_prompt: "使用 $inquiry-pricer-agent 查询这张询价单还有谁未报价。"
+  kind: write

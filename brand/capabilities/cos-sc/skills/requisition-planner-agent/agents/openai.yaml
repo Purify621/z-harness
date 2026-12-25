@@ -1,0 +1,5 @@
+interface:
+  display_name: "请购计划"
+  short_description: "处理请购、图纸确认、超长期任务和转采购池"
+  default_prompt: "使用 $requisition-planner-agent 查看我的请购待办。"
+  kind: write

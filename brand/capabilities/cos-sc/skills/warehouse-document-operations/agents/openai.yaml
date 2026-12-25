@@ -1,0 +1,5 @@
+interface:
+  display_name: "仓储单据操作"
+  short_description: "按准确单号或工单号预检领料、出库、退料、杂收杂发、调拨、产成品入库、盘点、储位、拆批、销售出退货和换货写操作，展示后取得确认再执行并回查"
+  default_prompt: "使用 $warehouse-document-operations 预检并在确认后提交这张出库单。"
+  kind: write

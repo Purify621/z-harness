@@ -1,4 +1,5 @@
 import { readInstallerLocales, renderInstallerStrings } from './installer-locales.mjs'
+import { loadProduct } from '../../../packages/client/ui-capabilities/src/product.ts'
 import { readProductBrand } from '../../../brand/product.mjs'
 import { officePackageDirectories } from '../../../scripts/libreoffice-packages.mjs'
 import { sharedTextureAddonNames, verifySharedTextureAddons } from './verify-shared-texture.mjs'
@@ -186,6 +187,11 @@ export function createElectronBuilderConfig(
       ...(brand === undefined ? [] : [
         { from: fileURLToPath(new URL('../../../brand/product.json', import.meta.url)), to: 'brand/product.json' },
         { from: fileURLToPath(new URL('../../../brand/services.json', import.meta.url)), to: 'brand/services.json' },
+        {
+          from: fileURLToPath(new URL('../../../brand/capabilities', import.meta.url)),
+          to: 'brand/capabilities',
+          filter: loadProduct(fileURLToPath(new URL('../../../brand', import.meta.url))).files,
+        },
         { from: brand.logoPath, to: 'brand/logo.png' },
       ]),
       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.

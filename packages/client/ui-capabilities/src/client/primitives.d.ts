@@ -15,6 +15,20 @@ declare module '@deepseek-ai/dsh-client-ui-primitives' {
     children?: ReactNode
   } & ButtonHTMLAttributes<HTMLButtonElement>): ReactElement
 
+  export function Menu(props: {
+    anchor: ReactNode
+    items: { id: string; label: ReactNode; danger?: boolean; disabled?: boolean }[]
+    selectedId?: string
+    minWidthFromAnchor?: boolean
+    maxVisibleRows?: number
+    open: boolean
+    onClose(): void
+    onSelect(id: string): void
+    portal?: boolean
+    align?: 'end'
+    autoFocus?: boolean
+  }): ReactElement
+
   export function Input(props: {
     icon?: ReactNode
     className?: string
@@ -57,6 +71,8 @@ declare module '@deepseek-ai/dsh-client-ui-primitives' {
     className?: string | undefined
     size?: number | undefined
   } & SVGProps<SVGSVGElement>): ReactElement
+
+  export function IconChevronDownOutlineRegular(props: SVGProps<SVGSVGElement> & { size?: number }): ReactElement
 
   export function IconApiOutline14(props: {
     className?: string | undefined

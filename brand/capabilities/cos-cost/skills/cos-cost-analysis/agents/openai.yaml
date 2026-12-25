@@ -1,0 +1,5 @@
+interface:
+  display_name: "成本中心总览"
+  short_description: "查询成本数据，并在确认后受控修改生产成本"
+  default_prompt: "使用 $cos-cost-analysis 查询当前登录人本月修改了多少生产成本。"
+  kind: analysis

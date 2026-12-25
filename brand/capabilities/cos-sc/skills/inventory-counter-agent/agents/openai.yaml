@@ -1,0 +1,5 @@
+interface:
+  display_name: "库存盘点"
+  short_description: "处理盘点计划、初盘复盘和差异确认"
+  default_prompt: "使用 $inventory-counter-agent 查看这张盘点单的差异。"
+  kind: write

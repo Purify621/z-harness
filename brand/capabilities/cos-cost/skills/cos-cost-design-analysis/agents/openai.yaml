@@ -1,0 +1,5 @@
+interface:
+  display_name: "设计成本分析"
+  short_description: "按图号或设计成本单核对 BOM 匹配、重量差额和数量归属"
+  default_prompt: "使用 $cos-cost-design-analysis 查看图号 1.745.50174.1 的设计成本 BOM 匹配情况。"
+  kind: analysis

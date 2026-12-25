@@ -9,6 +9,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { loadProduct } from './product.ts'
+import { productServers } from './product-servers.ts'
 import { agentSkillMountRoots } from './agents.ts'
 import { activeProfileContext, argvProfile, dshHomeDir, profileDir } from './profile.ts'
 import { mountCapabilitiesRoutes } from './routes.ts'
@@ -24,6 +26,8 @@ export { packagedSkillsDir }
 export interface Config {
   /** Profile whose patch layer holds the MCP rows; defaults to argv or `web`. */
   profile?: string
+  /** Enable the product-owned catalog in branded profiles. */
+  product?: boolean
 }
 
 export const inject = ['webServer', 'skills']
@@ -50,6 +54,9 @@ export function apply(ctx: Context, config?: Config): void {
   const profileDirPath = config?.profile !== undefined || active === undefined
     ? profileDir(profile)
     : active.profileDirPath
+  const brand = process.env.DSH_ZJH_BRAND_ROOT ?? fileURLToPath(new URL('../../../../brand/', import.meta.url))
+  if (config?.product && !existsSync(brand)) throw new Error('product capabilities require brand root: ' + brand)
+  const product = config?.product ? loadProduct(brand) : undefined
   ctx.inject(['webServer', 'skills'], (hostCtx: Context) => {
     // The web bundle disables the host-plane `skill-filesystem` row on
     // purpose (presets own per-session discovery). This manager mounts its
@@ -68,6 +75,7 @@ export function apply(ctx: Context, config?: Config): void {
     // parents of nested skill folders, so marketplace-style layouts stay
     // discoverable through the provider's one-level scan; a newly installed
     // agent's directory shows up on the next remount or restart.
+    const servers = product && productServers(hostCtx, product, profileDirPath, dshHomeDir())
     let providerFiber: PluginFiber | undefined
     let disposed = false
     ctx.effect(() => {
@@ -89,6 +97,7 @@ export function apply(ctx: Context, config?: Config): void {
           if (disposed) return
           const roots = [
             packagedSkillsDir(),
+            ...(product?.roots ?? []),
             ...loadState().skillRoots.flatMap(entry => entry.roots),
             ...agentSkillMountRoots(),
           ].filter(dir => existsSync(dir))
@@ -108,6 +117,8 @@ export function apply(ctx: Context, config?: Config): void {
           profileDirPath,
           dshHomePath: dshHomeDir(),
           remountProvider,
+          product,
+          servers,
         }),
         'ui-capabilities: http routes',
       )

@@ -1,0 +1,5 @@
+interface:
+  display_name: "销售履约"
+  short_description: "处理销售出库、销售退货、销售换货和已签收出货查询"
+  default_prompt: "使用 $sales-fulfillment-agent 查询这张销售出库单是否已签收。"
+  kind: write

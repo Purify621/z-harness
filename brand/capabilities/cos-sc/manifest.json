@@ -1,0 +1,21 @@
+{
+  "id": "cos-sc",
+  "name": "供应链",
+  "version": "1.0.0",
+  "mcp": [
+    {
+      "serverName": "cos-sc",
+      "transport": "streamable-http",
+      "endpoint": "cos-sc",
+      "headers": {
+        "Authorization": "${credential:COS_TOKEN}"
+      },
+      "expandTemplates": true,
+      "toolLoading": "on-demand"
+    }
+  ],
+  "skills": {
+    "directory": "./skills",
+    "autoDiscover": true
+  }
+}

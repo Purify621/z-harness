@@ -1,7 +1,10 @@
 /** HTTP routes bridging the Settings UI to the capabilities manager. */
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { mkdirSync } from 'node:fs'
+import type { ProductCatalog } from './product.ts'
+import type { productServers } from './product-servers.ts'
+import { mountPolicy } from './policy.ts'
+import { mkdirSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { agentSourceOf, scanAllMcp } from './agents.ts'
@@ -12,11 +15,11 @@ import { openDirectory } from './opener.ts'
 import { addGitRepo, addLocalRepo, rootExists } from './repos.ts'
 import { dshLaunch, restartOwnedByShell, scheduleRestart, trustedRestartRequest } from './restart.ts'
 import { recomposeProfile } from './recompose.ts'
-import { deleteSkill, packagedSkillsDir, setSkillPolicy, updateSkillFile, userSkillsDir, validateSkillInput, writeSkill, type SkillInput } from './skills.ts'
+import { copySkillDirectory, deleteSkill, packagedSkillsDir, personalCopyName, updateSkillFile, userSkillsDir, validateSkillInput, writeSkill, type SkillInput } from './skills.ts'
 import { findRootByUrl, loadState, pluginStateDir, removeSkillRoot, type SkillRootEntry } from './state.ts'
 import { removeTree } from './rmtree.ts'
 import { listWorkspaces, resolveWorkspacePath } from './workspaces.ts'
-import { checkMcpRow, listMcp, listMcpScoped, mcpRowToInput, mcpScopeDir, removeMcp, setMcpDisabled, upsertMcp, validateMcpInput, type McpInput, type McpScope } from './mcp.ts'
+import { listMcp, listMcpScoped, mcpRowToInput, mcpScopeDir, removeMcp, setMcpDisabled, upsertMcp, validateMcpInput, type McpInput, type McpScope } from './mcp.ts'
 import type { CapabilitiesHost, HostSkill } from './types.ts'
 
 /**
@@ -46,25 +49,78 @@ function skillWritable(skill: HostSkill, dir: string | undefined, dshHome: strin
 type SkillRow = HostSkill & {
   editable: boolean
   removable: boolean
+  copyable: boolean
   dir?: string
   policyEditable: boolean
   /** Set when the directory belongs to a cataloged foreign agent. */
   agent?: string
   /** Display label for the agent (brand name; locale-neutral). */
   agentLabel?: string
+  product?: ProductCatalog['skills'] extends Map<string, infer Meta> ? Meta & {
+    services: Array<{ serverName: string; state: string; lastError?: string }>
+  } : never
 }
 
-function toSkillRow(skill: HostSkill, dshHome: string | undefined): SkillRow {
+function productServices(
+  host: CapabilitiesHost,
+  listing: ReturnType<typeof listMcpScoped>,
+  servers: string[],
+): Array<{ serverName: string; state: string; lastError?: string }> {
+  return servers.map((serverName) => {
+    const row = listing.servers.find(item => item.serverName === serverName && !item.shadowed)
+      ?? listing.servers.find(item => item.serverName === serverName)
+    if (!row) return { serverName, state: 'unavailable' }
+    if (row.disabled) return { serverName, state: 'disabled' }
+    if (row.shadowed) return { serverName, state: 'shadowed' }
+    const runtime = host.bail('mcp/server-control', serverName)?.status
+    if (!runtime) return { serverName, state: 'unavailable' }
+    return {
+      serverName,
+      state: runtime.state,
+      ...('lastError' in runtime && runtime.lastError ? { lastError: runtime.lastError } : {}),
+    }
+  })
+}
+
+function productSkill(catalog: ProductCatalog | undefined, dir: string) {
+  const direct = catalog?.skills.get(dir)
+  if (direct) return direct
+  try {
+    return catalog?.skills.get(realpathSync.native(dir))
+  } catch (error) {
+    // The skill folder can disappear between listing and lookup.
+    void error
+    return undefined
+  }
+}
+
+function toSkillRow(
+  skill: HostSkill,
+  dshHome: string | undefined,
+  catalog?: ProductCatalog,
+  host?: CapabilitiesHost,
+  listing?: ReturnType<typeof listMcpScoped>,
+): SkillRow {
   const dir = skill.resourceBase?.kind === 'directory' ? skill.resourceBase.path : undefined
+  const product = dir && skill.source === 'custom' ? productSkill(catalog, dir) : undefined
   const packaged = skill.source === 'custom' && dir !== undefined && dirname(dir) === packagedSkillsDir()
-  const agent = !packaged && skill.source === 'custom' ? agentSourceOf(dir, homedir()) : undefined
+  const builtin = Boolean(product) || packaged
+  const agent = !product && !packaged && skill.source === 'custom' ? agentSourceOf(dir, homedir()) : undefined
   return {
     ...skill,
-    source: packaged ? 'bundled' : skill.source,
-    editable: skillWritable(skill, dir, dshHome),
+    ...(product ? {
+      product: {
+        ...product,
+        services: host && listing ? productServices(host, listing, product.servers) : product.servers.map(serverName => ({ serverName, state: 'unavailable' })),
+      },
+    } : {}),
+    source: product ? 'product' : packaged ? 'bundled' : skill.source,
+    editable: !builtin && skillWritable(skill, dir, dshHome),
     removable: skill.source === 'user-dsh',
-    ...(dir !== undefined ? { dir } : {}),
-    policyEditable: dir !== undefined,
+    copyable: builtin && dir !== undefined,
+    ...(!builtin && dir !== undefined ? { dir } : {}),
+    policyEditable: skill.path !== undefined
+      && (skill.sourceInvocation !== undefined || skill.invocation.modelInvocable || skill.invocation.userInvocable),
     ...(agent !== undefined ? { agent: agent.key, agentLabel: agent.label } : {}),
   }
 }
@@ -87,6 +143,8 @@ function toRootView(entry: SkillRootEntry): SkillRootEntry & { live: boolean } {
 }
 
 export interface CapabilitiesRoutesConfig {
+  product?: ProductCatalog
+  servers?: ReturnType<typeof productServers>
   profileDirPath: string
   /** The dsh home directory: holds the machine-wide `cordis.patch.yml`. */
   dshHomePath: string
@@ -101,7 +159,15 @@ function readScope(value: unknown): McpScope {
 
 /** Register the manager's routes; returns the disposer removing them all. */
 export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: CapabilitiesRoutesConfig): () => void {
-  const disposers = [
+  const policy = mountPolicy(host.skills, config.dshHomePath, config.product?.keys)
+  const listingForSettings = () => config.servers?.list() ?? listMcpScoped(config.profileDirPath, config.dshHomePath)
+  const applyPatches = async () => {
+    const applied = await recomposeProfile(host)
+    if (applied) await config.servers?.reconcile()
+    return applied
+  }
+  const isProduct = (id: unknown) => config.product?.servers.some(server => server.id === id) === true
+  const disposers = [policy.dispose,
     host.webServer.register({
       kind: 'exact',
       path: '/dsh-plugin-capabilities/workspaces',
@@ -132,7 +198,8 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
         }
         try {
           const skills = await host.skills.list(cwd === undefined ? {} : { cwd })
-          sendJson(response, 200, { skills: skills.map(skill => toSkillRow(skill, process.env.DSH_HOME)) })
+          const listing = listingForSettings()
+          sendJson(response, 200, { skills: skills.map(skill => toSkillRow(skill, process.env.DSH_HOME, config.product, host, listing)) })
         } catch (error) {
           sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
         }
@@ -161,7 +228,11 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
             sendJson(response, 404, { error: 'skill not found' })
             return
           }
-          sendJson(response, 200, { name: definition.name, content: definition.content })
+          sendJson(response, 200, {
+            name: definition.name,
+            content: definition.content,
+            preview: host.skills.catalogDescription(definition),
+          })
         } catch (error) {
           sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
         }
@@ -209,7 +280,7 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
           const existing = (await host.skills.list(cwd === undefined ? {} : { cwd })).find(skill => skill.name === input.name)
           if (existing !== undefined) {
             const dir = existing.resourceBase?.kind === 'directory' ? existing.resourceBase.path : undefined
-            if (!skillWritable(existing, dir, process.env.DSH_HOME)) {
+            if (!toSkillRow(existing, process.env.DSH_HOME, config.product, host).editable) {
               sendJson(response, 403, { error: `skills from source '${existing.source}' are read-only` })
               return
             }
@@ -252,6 +323,56 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
 
     host.webServer.register({
       kind: 'exact',
+      path: '/dsh-plugin-capabilities/skill/copy',
+      handler: async (request: IncomingMessage, response: ServerResponse) => {
+        if (request.method !== 'POST') {
+          response.writeHead(405, { allow: 'POST' })
+          response.end()
+          return
+        }
+        if (!sameOrigin(request)) {
+          sendJson(response, 403, { error: 'untrusted origin' })
+          return
+        }
+        try {
+          const body = (await readJsonBody(request)) as { name?: unknown; workspace?: unknown }
+          if (typeof body.name !== 'string' || body.name === '') {
+            sendJson(response, 400, { error: 'name is required' })
+            return
+          }
+          const cwd = workspaceCwdOf(host, body.workspace)
+          if (cwd === null) {
+            sendJson(response, 422, { error: 'workspace not found' })
+            return
+          }
+          const listed = (await host.skills.list(cwd === undefined ? {} : { cwd })).find(skill => skill.name === body.name)
+          if (listed === undefined) {
+            sendJson(response, 404, { error: 'skill not found' })
+            return
+          }
+          const row = toSkillRow(listed, process.env.DSH_HOME, config.product, host)
+          const dir = listed.resourceBase?.kind === 'directory' ? listed.resourceBase.path : undefined
+          if (!row.copyable || dir === undefined) {
+            sendJson(response, 403, { error: 'only built-in skills can be copied' })
+            return
+          }
+          const destName = personalCopyName(listed.name, config.dshHomePath)
+          try {
+            copySkillDirectory(dir, destName, config.dshHomePath)
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error)
+            sendJson(response, message === 'skill already exists' ? 409 : 400, { error: message })
+            return
+          }
+          sendJson(response, 200, { ok: true, name: destName })
+        } catch (error) {
+          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
+        }
+      },
+    }),
+
+    host.webServer.register({
+      kind: 'exact',
       path: '/dsh-plugin-capabilities/skill/policy',
       handler: async (request: IncomingMessage, response: ServerResponse) => {
         if (request.method !== 'POST') {
@@ -264,8 +385,9 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
           return
         }
         try {
-          const body = (await readJsonBody(request)) as { name?: unknown; enabled?: unknown; workspace?: unknown }
-          if (typeof body.name !== 'string' || typeof body.enabled !== 'boolean') {
+          const body = (await readJsonBody(request)) as { name?: unknown; names?: unknown; enabled?: unknown; workspace?: unknown }
+          const names = body.names ?? [body.name]
+          if (!Array.isArray(names) || !names.length || !names.every(name => typeof name === 'string') || typeof body.enabled !== 'boolean') {
             sendJson(response, 400, { error: 'name and enabled are required' })
             return
           }
@@ -274,16 +396,18 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
             sendJson(response, 422, { error: 'workspace not found' })
             return
           }
-          const definition = await host.skills.get(body.name, cwd === undefined ? {} : { cwd })
-          if (definition === undefined) {
-            sendJson(response, 404, { error: 'skill not found' })
-            return
+          const rows = await host.skills.list(cwd === undefined ? {} : { cwd })
+          const catalog = new Map(rows.map(row => [row.name, row]))
+          const paths: string[] = []
+          for (const name of names) {
+            const row = catalog.get(name)
+            if (row?.path === undefined || !toSkillRow(row, process.env.DSH_HOME, config.product, host).policyEditable) {
+              sendJson(response, 409, { error: `Skill unavailable: ${String(name)}` })
+              return
+            }
+            paths.push(row.path)
           }
-          if (definition.path === undefined) {
-            sendJson(response, 422, { error: 'skill has no file on disk (runtime-registered)' })
-            return
-          }
-          setSkillPolicy(definition.path, body.enabled)
+          policy.set(paths, body.enabled)
           sendJson(response, 200, { ok: true })
         } catch (error) {
           sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
@@ -333,6 +457,11 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
             const definition = await host.skills.get(body.name, cwd === undefined ? {} : { cwd })
             if (definition === undefined) {
               sendJson(response, 404, { error: 'skill not found' })
+              return
+            }
+            const listed = (await host.skills.list(cwd === undefined ? {} : { cwd })).find(skill => skill.name === body.name)
+            if (listed && !toSkillRow(listed, process.env.DSH_HOME, config.product, host).dir) {
+              sendJson(response, 403, { error: 'built-in skills cannot be opened as folders' })
               return
             }
             dir = definition.path !== undefined
@@ -546,7 +675,7 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
           sendJson(response, 502, { error: 'market index unavailable (offline?)' })
           return
         }
-        const existing = new Set(listMcpScoped(config.profileDirPath, config.dshHomePath).servers.map(row => row.serverName))
+        const existing = new Set(listingForSettings().servers.map(row => row.serverName))
         sendJson(response, 200, {
           source: index.source,
           servers: (index.servers ?? []).map(server => ({ ...server, installed: existing.has(server.id) })),
@@ -607,7 +736,7 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
             sendJson(response, 404, { error: 'server not found in the market index' })
             return
           }
-          if (listMcpScoped(config.profileDirPath, config.dshHomePath).servers.some(row => row.serverName === server.id)) {
+          if (listingForSettings().servers.some(row => row.serverName === server.id)) {
             sendJson(response, 409, { error: 'already installed' })
             return
           }
@@ -626,7 +755,7 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
           }
           const scope = readScope(body.scope)
           const id = upsertMcp(mcpScopeDir(scope, config.profileDirPath, config.dshHomePath), input)
-          const applied = await recomposeProfile(host)
+          const applied = await applyPatches()
           sendJson(response, 200, { ok: true, id, scope, applied, restartNeeded: !applied })
         } catch (error) {
           sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
@@ -643,9 +772,13 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
           response.end()
           return
         }
-        const listing = listMcpScoped(config.profileDirPath, config.dshHomePath)
+        const listing = listingForSettings()
         sendJson(response, 200, {
-          servers: listing.servers,
+          servers: listing.servers.map((row) => {
+            if (row.disabled || row.shadowed) return row
+            const runtime = host.bail('mcp/server-control', row.serverName)
+            return { ...row, runtime: runtime?.status }
+          }),
           ...(listing.globalError !== undefined ? { globalError: listing.globalError } : {}),
           restartNeeded: true,
         })
@@ -672,9 +805,16 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
             sendJson(response, 400, { error: invalid })
             return
           }
+          const reserved = config.product?.servers.some(row => row.serverName === input.serverName)
+          const editingExisting = reserved && listingForSettings().servers.some(row =>
+            !row.product && row.id === input.id && row.scope === readScope(input.scope) && row.serverName === input.serverName)
+          if (isProduct(input.id) || (reserved && !editingExisting)) {
+            sendJson(response, 409, { error: 'MCP server name reserved by product' })
+            return
+          }
           const scope = readScope(input.scope)
           const id = upsertMcp(mcpScopeDir(scope, config.profileDirPath, config.dshHomePath), input)
-          const applied = await recomposeProfile(host)
+          const applied = await applyPatches()
           sendJson(response, 200, { ok: true, id, scope, applied, restartNeeded: !applied })
         } catch (error) {
           sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
@@ -702,8 +842,13 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
             return
           }
           const dir = mcpScopeDir(readScope(body.scope), config.profileDirPath, config.dshHomePath)
+          if (isProduct(body.id) && config.servers) {
+            await config.servers.toggle(body.id, body.disabled)
+            sendJson(response, 200, { ok: true, applied: true })
+            return
+          }
           const ok = setMcpDisabled(dir, body.id, body.disabled)
-          const applied = ok ? await recomposeProfile(host) : false
+          const applied = ok ? await applyPatches() : false
           sendJson(response, ok ? 200 : 404, ok ? { ok: true, applied, restartNeeded: !applied } : { error: 'server row not found' })
         } catch (error) {
           sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
@@ -731,8 +876,12 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
             return
           }
           const dir = mcpScopeDir(readScope(body.scope), config.profileDirPath, config.dshHomePath)
+          if (isProduct(body.id)) {
+            sendJson(response, 403, { error: 'Read-only product MCP' })
+            return
+          }
           const ok = removeMcp(dir, body.id)
-          const applied = ok ? await recomposeProfile(host) : false
+          const applied = ok ? await applyPatches() : false
           sendJson(response, ok ? 200 : 404, ok ? { ok: true, applied, restartNeeded: !applied } : { error: 'server row not found' })
         } catch (error) {
           sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
@@ -754,20 +903,32 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
           return
         }
         try {
-          const body = (await readJsonBody(request)) as { id?: unknown; scope?: unknown }
+          const body = (await readJsonBody(request)) as { id?: unknown; scope?: unknown; retry?: boolean }
           if (typeof body.id !== 'string') {
             sendJson(response, 400, { error: 'id is required' })
             return
           }
-          const dir = mcpScopeDir(readScope(body.scope), config.profileDirPath, config.dshHomePath)
-          const row = listMcp(dir).find(item => item.id === body.id)
-          if (row === undefined) {
-            sendJson(response, 404, { error: 'server row not found' })
+          const scope = readScope(body.scope)
+          const row = listingForSettings().servers.find(item => item.id === body.id && item.scope === scope)
+          const runtime = row && !row.disabled && !row.shadowed ? host.bail('mcp/server-control', row.serverName) : undefined
+          if (!runtime) {
+            sendJson(response, 409, { error: 'MCP server is not active' })
             return
           }
-          // No host-level timeout override needed: the probe is bounded
-          // (5s) and side-effect-free (PATH reads or a plain GET).
-          sendJson(response, 200, await checkMcpRow(row))
+          if (body.retry === true) {
+            sendJson(response, 200, { ok: runtime.retry() })
+            return
+          }
+          const abort = new AbortController()
+          response.once('close', () => abort.abort())
+          const result = await runtime.probe(abort.signal)
+          const clean = result.closeConfirmed && result.cleanupError === undefined
+          sendJson(response, 200, {
+            ok: result.ok && clean,
+            detail: clean ? result.message : result.cleanupError ?? 'MCP probe cleanup incomplete',
+            tools: result.toolNames,
+            truncated: result.truncated,
+          })
         } catch (error) {
           sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
         }
@@ -795,6 +956,10 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
           }
           const scope = readScope(body.scope)
           const toScope: McpScope = readScope(body.toScope)
+          if (isProduct(body.id)) {
+            sendJson(response, 403, { error: 'Read-only product MCP' })
+            return
+          }
           const sourceRow = listMcp(mcpScopeDir(scope, config.profileDirPath, config.dshHomePath)).find(item => item.id === body.id)
           if (sourceRow === undefined) {
             sendJson(response, 404, { error: 'server row not found' })
@@ -807,7 +972,7 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
             return
           }
           const id = upsertMcp(mcpScopeDir(toScope, config.profileDirPath, config.dshHomePath), input)
-          const applied = await recomposeProfile(host)
+          const applied = await applyPatches()
           sendJson(response, 200, { ok: true, id, scope: toScope, applied, restartNeeded: !applied })
         } catch (error) {
           sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
@@ -828,7 +993,7 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
             servers: scanAllMcp(),
             // ServerNames present in either patch layer, so the browser can
             // grey out existing ones.
-            existing: listMcpScoped(config.profileDirPath, config.dshHomePath).servers.map(row => row.serverName),
+            existing: listingForSettings().servers.map(row => row.serverName),
           })
         } catch (error) {
           sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
@@ -860,7 +1025,7 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
           const results: Array<{ name: string; ok: boolean; error?: string }> = []
           for (const server of scanAllMcp()) {
             if (!wanted.has(`${server.agent}/${server.name}`)) continue
-            if (listMcpScoped(config.profileDirPath, config.dshHomePath).servers.some(row => row.serverName === server.name)) {
+            if (listingForSettings().servers.some(row => row.serverName === server.name)) {
               results.push({ name: server.name, ok: false, error: 'already configured' })
               continue
             }
@@ -880,7 +1045,7 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
             upsertMcp(mcpScopeDir(readScope(body.scope), config.profileDirPath, config.dshHomePath), input)
             results.push({ name: server.name, ok: true })
           }
-          const applied = results.some(item => item.ok) ? await recomposeProfile(host) : false
+          const applied = results.some(item => item.ok) ? await applyPatches() : false
           sendJson(response, 200, { ok: results.every(item => item.ok), results, applied, restartNeeded: !applied })
         } catch (error) {
           sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })

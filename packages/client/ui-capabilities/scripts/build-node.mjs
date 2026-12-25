@@ -5,11 +5,15 @@
  * node builtins. Everything else is inlined, so the published package is
  * self-contained on the host side.
  */
+import { loadProduct } from '../src/product.ts'
 import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+const product = loadProduct(join(root, '../../../brand'))
+console.log('[ui-capabilities] validated', product.skills.size, 'product skills and', product.servers.length, 'servers')
 
 await build({
   entryPoints: [join(root, 'src', 'index.ts')],
@@ -23,7 +27,7 @@ await build({
   // esbuild's require shim throw "Dynamic require of process" under the
   // loader's real-ESM import. The profile installs it from "dependencies".
   // skill-filesystem is dynamically imported as a host-plane provider.
-  external: ['@deepseek-ai/cordis', 'yaml', '@deepseek-ai/dsh-skill-filesystem'],
+  external: ['@deepseek-ai/cordis', '@deepseek-ai/dsh-mcp-client', 'yaml', '@deepseek-ai/dsh-skill-filesystem'],
   define: {
     'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'production'),
   },

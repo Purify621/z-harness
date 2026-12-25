@@ -457,6 +457,7 @@ async function main(): Promise<void> {
     hostEnvironment = {
       ...shell,
       DSH_HOME: process.env.DSH_HOME,
+      DSH_ZJH_BRAND_ROOT: development ? join(app.getAppPath(), '..', '..', 'brand') : join(process.resourcesPath, 'brand'),
       DSH_MATERIAL_PUBLIC_KEY: grants.publicKey.export({ format: 'pem', type: 'spki' }).toString(),
       ...(cosUserId === undefined ? {} : { [SESSION_USER_ENV]: cosUserId }),
     }

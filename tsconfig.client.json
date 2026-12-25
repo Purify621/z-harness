@@ -28,6 +28,8 @@
     "packages/client/*/src/css-modules.d.ts",
     "packages/computer-use/*/src/css-modules.d.ts",
     "packages/experimental/*/src/css-modules.d.ts",
+    // The standalone capabilities bundle has no client project reference.
+    "packages/client/ui-capabilities/src/client/**/*",
     "packages/client/*/tests/**/*.ts",
     "packages/client/*/tests/**/*.tsx",
     "benchmarks/**/*.client.ts",

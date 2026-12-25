@@ -13,9 +13,11 @@ export interface WebServerService {
 
 /** One skill as the host registry reports it (SkillSummary subset). */
 export interface HostSkill {
+  readonly path?: string
   readonly name: string
   readonly description: string
   readonly whenToUse?: string
+  readonly sourceInvocation?: HostSkill['invocation']
   readonly invocation: { modelInvocable: boolean; userInvocable: boolean }
   readonly source: string
   readonly provider: string
@@ -25,6 +27,8 @@ export interface HostSkill {
 
 /** Loaded skill definition subset the routes consume. */
 export interface HostSkillDefinition {
+  readonly description: string
+  readonly whenToUse?: string
   readonly name: string
   readonly content: string
   readonly path?: string
@@ -33,12 +37,34 @@ export interface HostSkillDefinition {
 
 /** The skills service subset this plugin consumes (structural). */
 export interface SkillsService {
+  catalogDescription(skill: HostSkillDefinition): string
+  registerDisabledFiles(files: ReadonlySet<string>): () => void
   list(options?: { cwd?: string }): Promise<HostSkill[]>
   get(name: string, options?: { cwd?: string }): Promise<HostSkillDefinition | undefined>
 }
 
 /** Host context carrying both services this plugin injects. */
 export interface CapabilitiesHost {
+  bail(event: 'mcp/server-control', name: string): {
+    status: {
+      state: string
+      toolCount?: number
+      lastError?: string
+      reason?: string
+      attempt?: number
+      maxAttempts?: number
+      nextRetryAtMs?: number
+    }
+    probe(signal: AbortSignal): Promise<{
+      ok: boolean
+      toolNames?: string[]
+      truncated?: boolean
+      message?: string
+      closeConfirmed: boolean
+      cleanupError?: string
+    }>
+    retry(): boolean
+  } | undefined
   webServer: WebServerService
   skills: SkillsService
   /**
