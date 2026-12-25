@@ -40,7 +40,10 @@ const CHILD_SPECS = {
 const CHILD_NAMES = Object.keys(CHILD_SPECS) as Array<keyof typeof CHILD_SPECS>
 
 /** Sections the signed-out web-app roster registers, in navigation order. */
-const PRODUCT_SECTIONS: readonly string[] = ['general', 'models', 'agent-presets', 'remote-connection']
+const PRODUCT_SECTIONS: readonly string[] = [
+  'general', 'models', 'agent-presets', 'remote-connection',
+  ...(process.platform === 'darwin' || process.platform === 'win32' ? ['computer-use'] : []),
+]
 /** Onboarding steps the web-app roster registers, in coordinator order; both come from ui-settings-models. */
 const PRODUCT_ONBOARDING: readonly { id: string; order: number }[] = [
   { id: 'welcome-notice', order: -100 },
@@ -83,6 +86,7 @@ describe('ui-settings-general shell', () => {
     const c = await start()
     expect(c.ctx.slots.entries('sidebar.settings').map(entry => entry.component)).toEqual([SettingsRoot])
     for (const name of CHILD_NAMES) expect(c.ctx.slots.spec(name)).toEqual(CHILD_SPECS[name])
+    expect(c.ctx.settingsNavigation.open).toEqual(expect.any(Function))
   }, COLD_BOOT_TIMEOUT_MS)
 
   withoutSettingsAccess('leaves sidebar.settings unoccupied while the current Peer may not read the settings description', async ({ start }) => {

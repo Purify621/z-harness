@@ -65,6 +65,19 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Open the Settings panel, optionally on one registered section. */
+    settingsNavigation: {
+      /**
+       * Open Settings. An absent section uses the shell's default section.
+       * @param sectionId - registered `settings.section` id.
+       */
+      open(sectionId?: string): void
+    }
+  }
+}
+
 /** Dictionary namespace owned by this plugin (shell chrome + General copy). */
 const NS = 'settings'
 
@@ -252,6 +265,12 @@ export function apply(ctx: ClientContext): void {
       const shellHandle = createSettingsShellStore()
       const shellInstance = shellHandle.create()
       const shellStore: typeof shellHandle = { ...shellHandle, create: () => shellInstance }
+      const disposeNavigation = ctx.reflect.provide('settingsNavigation', {
+        open: (sectionId?: string) => {
+          if (sectionId === undefined) shellInstance.actions.open()
+          else shellInstance.actions.openSection(sectionId)
+        },
+      })
       const disposeCommand = ctx.shortcuts.register({
         id: 'settings.open' as ShortcutCommandId, label: () => t('shortcut.open'), aliases: ['settings', 'preferences'],
         defaults: {
@@ -287,7 +306,7 @@ export function apply(ctx: ClientContext): void {
         },
         inject: shellInjected,
       }, SettingsRoot)
-      return () => { disposeCommand(); disposeSlot() }
+      return () => { void disposeNavigation(); disposeCommand(); disposeSlot() }
     }))
 
   ctx.slots.inject('settings.trigger', () =>

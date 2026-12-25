@@ -139,6 +139,8 @@ export interface SettingsGeneralItemOwnerProps {
 
 /** Caller props of the `settings.section.view` Factory. */
 export interface SettingsSectionViewProps {
+  /** A mounted section may defer a panel close or section change while the user reviews a draft. */
+  leaveGuard?: { current: ((leave: () => void) => void) | null } | undefined
   /** The `settings.section` entry id to render. */
   id: string
   /** The rendering surface's leave action. */
@@ -165,6 +167,8 @@ export interface SettingsHeaderOwnerProps {
  * onboarding coordinator's `openSection`/`complete` precedent, inverted.
  */
 export interface SettingsSectionOwnerProps {
+  /** A mounted section may defer a panel close or section change while the user reviews a draft. */
+  leaveGuard?: { current: ((leave: () => void) => void) | null } | undefined
   /** Leave the page: close the settings panel, or on the Plugins page return to the view the page was opened from. */
   close: () => void
 }

@@ -56,14 +56,20 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, onSelect
   const titleId = useId()
 
   const panel = useRef<HTMLDivElement>(null)
-  useModalLayer(panel, true, onClose)
+  const leaveGuard = useRef<((leave: () => void) => void) | null>(null)
+  const leave = useCallback((action: () => void) => {
+    if (leaveGuard.current) leaveGuard.current(action)
+    else action()
+  }, [])
+  const requestClose = useCallback(() => leave(onClose), [leave, onClose])
+  useModalLayer(panel, true, requestClose)
 
   // Portalled beside #root like the Modal primitive: a covering surface mounted
   // inside the root would precede the columns' chrome in document order, so a
   // chrome row that declares window drag after it would override its subtraction.
   return (
     <div className={css.overlay} role="presentation">
-      <div className={css.mask} aria-hidden="true" onClick={onClose} />
+      <div className={css.mask} aria-hidden="true" onClick={requestClose} />
       <div ref={panel} tabIndex={-1} data-shortcut-modal="settings" className={css.panel} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         {/* The four seats stay direct children of the panel and take their
             places from its grid: title and header share the first row, the
@@ -80,7 +86,7 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, onSelect
                 aria-current={row.id === active ? 'true' : undefined}
                 data-modal-autofocus={row.id === active ? '' : undefined}
                 onFocus={(event) => { event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }}
-                onClick={() => { onSelect(row.id) }}
+                onClick={() => { if (row.id !== active) leave(() => onSelect(row.id)) }}
               >
                 <span className={css.navIcon} aria-hidden="true">
                   {renderSlot('settings.section.icon', { size: 16, active: row.id === active }, {
@@ -94,13 +100,13 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, onSelect
         </nav>
         <div className={css.header}>
           <div className={css.actions}>{renderSlot('settings.action', {})}</div>
-          <button type="button" className={css.close} onClick={onClose}>
+          <button type="button" className={css.close} onClick={requestClose}>
             <IconCloseOutlineRegular size={14} />
             <span className={css.hiddenLabel}>{renderSlot('settings.close', {})}</span>
           </button>
         </div>
         <div className={css.options}>
-          {active !== undefined && renderFactorySlot('settings.section.view', { id: active, close: onClose })}
+          {active !== undefined && renderFactorySlot('settings.section.view', { id: active, close: requestClose, leaveGuard })}
         </div>
       </div>
     </div>

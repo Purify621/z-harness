@@ -115,7 +115,7 @@
   grid-template-areas:
     'title header'
     'nav options';
-  width: 824px;
+  width: clamp(824px, 80vw, 1024px);
   height: min(800px, calc(100vh - 2 * max(24px, var(--dsh-frame-overlay-top, 24px))));
   max-width: calc(100vw - 48px);
   border-radius: var(--dsw-radius-panel);
