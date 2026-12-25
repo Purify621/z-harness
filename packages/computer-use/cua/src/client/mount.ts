@@ -12,6 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings-general/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -19,7 +20,7 @@ import { ApplicationApproval, selectApplicationApproval } from './ApplicationApp
 import { FirstUseNotice, selectFirstUseNotice } from './FirstUseNotice.tsx'
 import { appIconResource } from './app-icon-resource.ts'
 import { PermissionController } from './controller.ts'
-import { ComputerUseControl, ComputerUseSettings } from './ComputerUseSettings.tsx'
+import { ComputerUseControl, ComputerUseSettings, ComputerUseSettingsSection } from './ComputerUseSettings.tsx'
 import { readNativePlatforms } from './native-provider.ts'
 import { PermissionToast, type CuaPreferences } from './PermissionPanel.tsx'
 import { sessionAppsResource } from './session-apps-resource.ts'
@@ -58,7 +59,14 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
       return { ok: true, value: result.value.includes('windows') }
     })
     const face = controller.face()
-    const openDetails = () => ctx.get('pluginNavigation')?.openItem('ui-cua')
+    const openDetails = () => {
+      const settings = ctx.get('settingsNavigation')
+      if (settings !== undefined) {
+        settings.open('computer-use')
+        return
+      }
+      ctx.get('pluginNavigation')?.openItem('ui-cua')
+    }
     ctx.inject(['uiSession'], (scope) => {
       // Both cards read the Host deadline of the pending question they render.
       const keyedHooks = (sessionId: SessionId) => ({
@@ -105,6 +113,10 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
       },
       openDetails,
     }
+    ctx.slots.inject('settings.section', () => ctx.slots.register({
+      name: 'settings.section', id: 'computer-use', order: 40, label: () => t('computerUse'), locale: NS,
+      inject: () => ({ ...control, chinese: () => ctx.locale.getSnapshot().active === 'zh' }),
+    }, ComputerUseSettingsSection))
     ctx.slots.inject('plugins.item', () => ctx.slots.register({
       name: 'plugins.item', id: 'ui-cua', order: 50, label: () => t('computerUse'), locale: NS,
       inject: () => ({ ...settings, chinese: () => ctx.locale.getSnapshot().active === 'zh' }),

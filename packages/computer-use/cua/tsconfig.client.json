@@ -45,6 +45,9 @@
       "path": "../../client/ui-settings/tsconfig.client.json"
     },
     {
+      "path": "../../client/ui-settings-general/tsconfig.client.json"
+    },
+    {
       "path": "../../api/remotes/tsconfig.client.json"
     },
     {

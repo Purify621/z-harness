@@ -2,6 +2,7 @@
 import { useCallback, useState } from 'react'
 import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PluginConfigViewProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
+import type { SettingsSectionOwnerProps } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { PermissionPanel, PermissionSetup, type PermissionPanelProps } from './PermissionPanel.tsx'
 import preview from './assets/preview.svg'
 import previewZh from './assets/preview.zh.svg'
@@ -44,5 +45,20 @@ export function ComputerUseControl(props: PermissionPanelProps & {
       disabled={!form.writable || changing} onChange={change} />
     {error !== null && <span role="alert">{error}</span>}
     {setup && form.value?.enabled && <PermissionSetup {...props} onDismiss={dismiss} onOpenDetails={show} />}
+  </>
+}
+
+/**
+ * @param props Settings-page owner props plus the Computer Use switch and permission controls.
+ * @returns The profile switch and, while enabled, the permission panel.
+ */
+export function ComputerUseSettingsSection(props: PermissionPanelProps & SettingsSectionOwnerProps & {
+  chinese: () => boolean
+  setEnabled: (on: boolean) => Promise<boolean>
+  openDetails: () => void
+}) {
+  return <>
+    <ComputerUseControl {...props} />
+    <ComputerUseSettings {...props} view="page" />
   </>
 }

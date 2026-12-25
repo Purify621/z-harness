@@ -84,7 +84,8 @@ async function fixture(fail = false) {
   await ctx.plugin(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'plugins.item.control': { kind: 'keyed', scope: 'root' },
-    'plugins.item': { kind: 'list', scope: 'root' }, 'shell.overlay': { kind: 'list', scope: 'root' },
+    'plugins.item': { kind: 'list', scope: 'root' }, 'settings.section': { kind: 'list', scope: 'root' },
+    'shell.overlay': { kind: 'list', scope: 'root' },
     'conversation.composer': { kind: 'chain', scope: 'session' },
     'conversation.session.panel.activity.icon': { kind: 'keyed', scope: 'session', inline: true },
   } } as never, () => null)
@@ -206,6 +207,7 @@ it('withdraws the permission Remote and all controls with the optional plugin', 
     await fiber.dispose()
     expect(f.ctx.slots.entries('conversation.composer')).toHaveLength(0)
     expect(f.ctx.slots.entries('plugins.item')).toHaveLength(0)
+    expect(f.ctx.slots.entries('settings.section')).toHaveLength(0)
     expect(f.ctx.slots.entries('shell.overlay')).toHaveLength(0)
     expect(f.unmount).toHaveBeenCalledOnce()
   } finally { await f.ctx.fiber.dispose() }
@@ -268,15 +270,21 @@ it('labels the built-in item, follows the active locale, opens its page, and ski
     assert(typeof settings.chinese === 'function')
     const chinese = settings.chinese as () => boolean
     expect(chinese()).toBe(false)
+    const section = f.ctx.slots.entries('settings.section')[0]!
+    expect(section.options.id).toBe('computer-use')
     const control = f.ctx.slots.entries('plugins.item.control')[0]!.inject!()
     assert(typeof control.openDetails === 'function')
     const openDetails = control.openDetails as () => void
-    // Without a plugin navigation service, opening the page does nothing.
+    // Without a settings or plugin navigation service, opening the page does nothing.
     openDetails()
+    const openSettings = vi.fn()
+    f.ctx.provide('settingsNavigation', { open: openSettings })
+    openDetails()
+    expect(openSettings).toHaveBeenCalledExactlyOnceWith('computer-use')
     const openItem = vi.fn()
     f.ctx.provide('pluginNavigation', { openList: vi.fn(), openItem, openBundle: vi.fn() })
     openDetails()
-    expect(openItem).toHaveBeenCalledExactlyOnceWith('ui-cua')
+    expect(openItem).not.toHaveBeenCalled()
     f.preference.set({ value: { enabled: false } })
     f.ctx.emit('connection/reset')
     await setImmediate()

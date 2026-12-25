@@ -51,7 +51,7 @@ it('matches only the host-emitted first-use notice and leaves colliding model qu
   expect(matched?.acknowledge).toBe(CUA_FIRST_USE_ACK)
 })
 
-it('renders localized copy, opens plugin settings when offered, and acknowledges once', async () => {
+it('renders localized copy, opens settings when offered, and acknowledges once', async () => {
   const pending = new PendingQuestion('s1' as SessionId, [hostNotice])
   const request = createWaterfallRequest(undefined, undefined, () => {})
   pending.attachWaterfall(request.channel)
