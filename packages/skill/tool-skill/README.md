@@ -261,7 +261,7 @@ Append-only; the injection lands after the reusable request prefix inside the st
 
 These limits define when the catalog or the loader is a poor fit. They are current package constraints, not a task backlog.
 
-- **The catalog omits `whenToUse`, source, and provider metadata** — routing is based only on name and a capped description; `whenToUse` remains provider metadata and is not rendered by the loaded wrapper either.
+- **Routing guidance** — the catalog combines the description and distinct `whenToUse` text into one bounded summary. Both are normalized before truncation. With a limit below 11 characters only the description is shown. The same summary is recorded in the session. Loading the skill still returns its body without provider metadata.
 - **Loaded instruction bodies have no size cap** — a provider can return a skill large enough to consume substantial next-step context; only catalog descriptions are truncated.
 - **Resources are guidance, not attachments** — the tool reports a base directory/URL/opaque hint but neither enumerates nor fetches referenced files for the model.
 - **Loading is one-shot text** — there is no partial, streaming, or cached-content handle when a remote provider is slow or a skill body is large.

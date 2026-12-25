@@ -61,18 +61,7 @@ interface SkillLookup extends SkillViewOptions {
   readonly switchable: boolean
 }
 
-/** Durable entry list mirroring the rendered catalog lines, for non-model consumers. */
-function catalogSourceEntries(
-  skills: SkillSummary[],
-  descriptionMaxLength: number,
-): SkillCatalogSource['entries'] {
-  return skills.map(skill => ({
-    name: skill.name,
-    description: catalogDescription(skill.description, descriptionMaxLength),
-  }))
-}
-
-/** Model-facing skill catalog configuration. */
+/** Model-facing catalog options. */
 export interface Config {
   /** Maximum normalized description length rendered in the session catalog; minimum 3. */
   catalogDescriptionMaxLength?: number
@@ -269,7 +258,10 @@ export function apply(ctx: Context, config: Config = {}): void {
     const snapshot = await ctx.skills.snapshot(lookup)
     signal.throwIfAborted()
     const skills = snapshot.skills.filter(skill => isModelInvocable(skill) && !excludedSkills.has(skill.name) && usable(lookup, skill))
-    const entries = catalogSourceEntries(skills, catalogDescriptionMaxLength)
+    const entries = skills.map(skill => ({
+      name: skill.name,
+      description: ctx.skills.catalogDescription(skill, catalogDescriptionMaxLength),
+    }))
     const incomplete = !snapshot.complete
     const digest = digestCatalogEntries(entries, incomplete)
     const history = catalogHistory(agent)
@@ -448,11 +440,6 @@ function catalogMessage(
     if (entries !== undefined) return { message, entries, incomplete: message.source.incomplete === true }
   }
   return undefined
-}
-
-function catalogDescription(value: string, maxLength: number): string {
-  const normalized = value.replaceAll(/\s+/g, ' ').trim()
-  return normalized.length <= maxLength ? normalized : `${normalized.slice(0, maxLength - 3)}...`
 }
 
 function assertPositiveInteger(name: string, value: number, minimum = 1): void {

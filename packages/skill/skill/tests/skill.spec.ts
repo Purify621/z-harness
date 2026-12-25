@@ -58,6 +58,24 @@ function scopedSkills(ctx: Context): SkillRegistry {
 }
 
 describe('SkillRegistry registry', () => {
+  it('suppresses local files for both catalogs and restores user-only permissions', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    const invocation = { modelInvocable: false, userInvocable: true }
+    const skill = { ...memorySkill('report', 'Report', 1), path: '/reports/SKILL.md', invocation }
+    const dispose = registerProvider(ctx, new MemoryProvider([skill]))
+    expect((await ctx.skills.list())[0]?.invocation).toEqual(invocation)
+    const restore = ctx.skills.registerDisabledFiles(new Set([skill.path]))
+    const off = { modelInvocable: false, userInvocable: false }
+    expect((await ctx.skills.list())[0]?.invocation).toEqual(off)
+    expect((await ctx.skills.get('report'))?.invocation).toEqual(off)
+    restore()
+    expect((await ctx.skills.get('report'))?.invocation).toEqual(invocation)
+    expect((await ctx.skills.list())[0]?.invocation).toEqual(invocation)
+    dispose()
+    await ctx.fiber.dispose()
+  })
+
   it('registers providers, resolves duplicates first-wins, and disposes providers', async () => {
     const ctx = new Context()
     await ctx.plugin(SkillRegistry)

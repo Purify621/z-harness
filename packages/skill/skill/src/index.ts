@@ -71,6 +71,8 @@ export interface SkillSummary {
   readonly description: string
   /** Optional extra routing guidance. */
   readonly whenToUse?: string
+  /** Original file permissions while a local restriction is active. */
+  readonly sourceInvocation?: SkillInvocationPolicy
   /** Resolved model and user invocation controls. */
   readonly invocation: SkillInvocationPolicy
   /** Discovery source that produced this winning skill. */
@@ -253,6 +255,14 @@ export function escapeText(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
 
+const DEFAULT_DESCRIPTION_LIMIT = 500
+
+function shorten(value: string, limit: number): string {
+  if (value.length <= limit) return value
+  const prefix = value.slice(0, limit - 3).replace(/[\uD800-\uDBFF]$/, '')
+  return prefix + '...'
+}
+
 /** One catalog observation plus whether discovery completed within a stable catalog revision. */
 export interface SkillCatalogSnapshot {
   /** Sorted invocation-neutral summaries collected in this observation. */
@@ -392,7 +402,54 @@ export class SkillRegistry extends Service {
     () => { this.invalidateCache() },
   )
   private readonly collectCache = new Map<string, Map<string, IndexedCandidate>>()
+  /**
+   * Compose one routing summary for the session catalog or its settings preview.
+   * @param skill - description and optional usage guidance from the selected provider.
+   * @param limit - maximum normalized length, at least three characters.
+   * @returns the bounded summary before escaping for display in a model message.
+   */
+  catalogDescription(skill: Pick<SkillSummary, 'description' | 'whenToUse'>, limit: number = DEFAULT_DESCRIPTION_LIMIT): string {
+    assertPositiveInteger('description limit', limit, 3)
+    const description = skill.description.replaceAll(/\s+/g, ' ').trim()
+    const hint = skill.whenToUse?.replaceAll(/\s+/g, ' ').trim()
+    const separator = ' · '
+    if (!hint || hint === description || limit < separator.length + 8) return shorten(description, limit)
+    const space = limit - separator.length
+    const reserved = Math.min(hint.length, Math.floor(space / 2))
+    const first = shorten(description, space - reserved)
+    return first + separator + shorten(hint, space - first.length)
+  }
+
   private revision = 0
+  private readonly disabledFiles = new Set<ReadonlySet<string>>()
+
+  /**
+   * Suppress both invocation paths for local files across registry layers. The
+   * owner publishes a new set after each durable change and disposes it on unload.
+   * @param files - absolute file paths owned by this registration.
+   * @returns the registration disposer.
+   */
+  registerDisabledFiles(files: ReadonlySet<string>): () => void {
+    this.disabledFiles.add(files)
+    this.notifyChange()
+    return () => {
+      if (this.disabledFiles.delete(files)) this.notifyChange()
+    }
+  }
+
+  private effective<T extends SkillSummary>(skill: T): T {
+    if (skill.path === undefined) return skill
+    if (skill.resourceBase?.kind === 'directory' && skill.resourceBase.host !== undefined) return skill
+    for (const files of this.disabledFiles) {
+      if (!files.has(skill.path)) continue
+      return {
+        ...skill,
+        sourceInvocation: skill.invocation,
+        invocation: { modelInvocable: false, userInvocable: false },
+      }
+    }
+    return skill
+  }
   private nextProviderOrder = 0
   /** Stable identities for cache keys; scope keys are opaque identity-compared objects. */
   private readonly scopeIds = new WeakMap<ScopeKey, number>()
@@ -514,7 +571,7 @@ export class SkillRegistry extends Service {
     const collected = await this.collect(options)
     return {
       skills: [...collected.entries.values()]
-        .map(entry => toSummary(entry.candidate))
+        .map(entry => this.effective(toSummary(entry.candidate)))
         .sort(compareSkillSummary),
       complete: collected.cacheable,
     }
@@ -546,7 +603,7 @@ export class SkillRegistry extends Service {
       this.invalidateEntry(match)
       return undefined
     }
-    return definition
+    return this.effective(definition)
   }
 
   private async collect(options: SkillViewOptions): Promise<CollectResult> {

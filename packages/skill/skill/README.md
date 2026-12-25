@@ -9,6 +9,8 @@ English | [中文](README.zh.md)
 
 ## Summary
 
+`catalogDescription` formats skill descriptions and optional usage guidance for the session catalog and its settings preview. A host can suppress invocation of local files through `registerDisabledFiles`. Both summary and definition reads apply each active restriction after provider selection. Removing a restriction restores file permissions without changing the source. Remote directories are excluded.
+
 Use this package to give agents and users one catalog of reusable, task-specific instructions collected from local directories, embedded plugin data, or remote services. It resolves duplicate names predictably, validates entries, tolerates unavailable sources without discarding usable results, and loads the selected skill's full instructions on demand. Mount it when a composition needs skills from multiple or non-filesystem sources; pair it with `dsh-skill-filesystem` for local discovery and `dsh-tool-skill` for model access, because it includes no skill content itself.
 
 ## Table of Contents
