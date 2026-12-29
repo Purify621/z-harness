@@ -288,6 +288,22 @@ Layered registry of skill providers, the host+per-scope shape the tools registry
 
 ```ts cordis-catalog
 /**
+ * Compose one routing summary for the session catalog or its settings preview.
+ * @param skill - description and optional usage guidance from the selected provider.
+ * @param limit - maximum normalized length, at least three characters.
+ * @returns the bounded summary before escaping for display in a model message.
+ */
+catalogDescription(skill: Pick<SkillSummary, 'description' | 'whenToUse'>, limit: number = DEFAULT_DESCRIPTION_LIMIT): string
+
+/**
+ * Suppress both invocation paths for local files across registry layers. The
+ * owner publishes a new set after each durable change and disposes it on unload.
+ * @param files - absolute file paths owned by this registration.
+ * @returns the registration disposer.
+ */
+registerDisabledFiles(files: ReadonlySet<string>): () => void
+
+/**
  * Register a borrowed same-process provider synchronously during plugin
  * apply, into the calling context's layer: a scoped context (an agent
  * preset's standing mount) registers for that scope alone, an unscoped

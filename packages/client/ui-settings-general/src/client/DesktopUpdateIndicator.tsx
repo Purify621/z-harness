@@ -40,8 +40,8 @@ function updateCopy(state: DesktopUpdatePresentation, t: SettingsTranslate): { l
       install: t('desktop.update.installFailed'),
       'install-network': t('desktop.update.installNetworkFailed'),
       'stop-failed': t('desktop.update.stopFailed'),
-      'tasks-changed': t('desktop.update.tasksChanged'),
       'tasks-unavailable': t('desktop.update.tasksUnavailable'),
+      'tasks-changed': t('desktop.update.tasksChanged'),
       'fullscreen-timeout': t('desktop.update.fullscreenTimeout'),
     }
     return { label, detail: failures[state.failure ?? 'install'] }

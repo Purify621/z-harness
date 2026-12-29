@@ -301,6 +301,27 @@ register(server: string, provider: McpResourceProvider): () => void
 
 Source: [`packages/mcp/mcp-resources/src/index.ts`](../../packages/mcp/mcp-resources/src/index.ts)
 
+<a id="mcp-events"></a>
+
+### `mcp/*` events
+
+<a id="mcpserver-control--bail"></a>
+
+#### `mcp/server-control` — bail
+
+Look up an unscoped server without exposing transport credentials.
+
+```ts cordis-catalog
+/**
+ * Look up an unscoped server without exposing transport credentials.
+ * @mode bail
+ * @param name - registered server name.
+ */
+'mcp/server-control'(name: string): { status: McpConnectionStatus probe(signal: AbortSignal): Promise<McpProbeResult> retry(): boolean } | undefined
+```
+
+Source: [`packages/mcp/mcp-client/src/index.ts`](../../packages/mcp/mcp-client/src/index.ts)
+
 <a id="mcp-manager-events"></a>
 
 ### `mcp-manager/*` events

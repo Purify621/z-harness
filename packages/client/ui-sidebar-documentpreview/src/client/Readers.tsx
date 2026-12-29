@@ -11,13 +11,12 @@ import { LoadingIndicator } from './LoadingIndicator.tsx'
 import { ZoomViewport, zoomSurfaceClass } from './zoom/ZoomViewport.tsx'
 import { FIT_WIDTH, type ZoomPreference } from './zoom/types.ts'
 import { loadPdf } from './pdf/LazyPdfBody.tsx'
-import type { PdfView } from './pdf/store.ts'
+import type { PdfPosition, PdfView } from './pdf/store.ts'
 import css from './image/ImageBody.module.css'
 
 import type { DocumentBytes as Bytes } from './index.ts'
 
 const Reader = lazy(async () => ({ default: (await loadPdf()).PdfReader }))
-const ignoreScrollport = () => undefined
 
 function Html({ data, t }: Bytes & PropsLocale<'documentHtml'>) {
   return <BasicHtmlFrame data={data} frameName="" t={t} />
@@ -32,14 +31,14 @@ function Markdown({ text, t }: { text: string } & PropsLocale<'documentMarkdown'
 }
 
 function Pdf({ data, t }: Bytes & PropsLocale<'sidebarPdf'>) {
-  const [view, set] = useState<PdfView>({ page: 1 })
+  const [view, set] = useState<PdfView>({ position: { page: 1 } })
   const [signal] = useState(() => new AbortController().signal)
-  const pageVisible = useCallback((page: number) => { set(old => old.page === page ? old : { ...old, page }) }, [])
+  const pageVisible = useCallback((position: PdfPosition) => { set(old => ({ ...old, position })) }, [])
   const setPreference = useCallback((zoom: ZoomPreference) => { set(old => ({ ...old, zoom })) }, [])
   const loading = <LoadingIndicator label={t('loading')} />
   return <Suspense fallback={loading}>
     <Reader content={{ kind: 'bytes', data }} t={t} view={view} lifetime={signal} loading={loading}
-      ZoomViewport={ZoomViewport} zoomSurfaceClass={zoomSurfaceClass} scrollportRef={ignoreScrollport}
+      ZoomViewport={ZoomViewport}
       pageVisible={pageVisible} setPreference={setPreference} />
   </Suspense>
 }
@@ -56,7 +55,7 @@ function Image({ name, data, t }: Bytes & PropsLocale<'sidebarImage'>) {
   }, [data])
   if (width === 0) return <p role="alert">{t('failed')}</p>
   return <ZoomViewport preference={zoom} intrinsicWidth={width} horizontalInset={24} signal={signal}
-    scrollportRef={ignoreScrollport} onPreference={setZoom} labels={{
+    onPreference={setZoom} labels={{
       controls: t('zoomControls'), menu: t('zoomMenu'), out: t('zoomOut'), into: t('zoomIn'),
       fitWidth: t('zoomFitWidth'), value: percent => t('zoomValue', { percent }),
     }}>

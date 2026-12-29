@@ -5,7 +5,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-session'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-compaction'
 
 /** Gateway prefix used by the AI module (`/api/ai/zy/apikeyinit`). StripPrefix leaves `/TokenUsage/report`. */
 const REPORT_PATH = '/api/ai/TokenUsage/report'
@@ -47,18 +48,35 @@ export function tokenUsageReport(sessionId: string, call: {
 }
 
 /**
- * Send settled assistant usage to COS. Missing login or a failed request leaves the conversation unaffected.
- * @param ctx - host context whose sessions emit assistant messages.
+ * Map committed provider usage to one durable call id. Do not count an
+ * unmarked summary (external/custom summarizer), shadowed input, or the
+ * subsequent replacement user event as a provider call.
+ * @param sessionId session owning the committed event.
+ * @param event committed session event (not seed/replay).
+ * @returns one report when real provider usage is recorded.
+ */
+export function tokenUsageFromEvent(sessionId: string, event: SessionEvent): TokenUsageReport | undefined {
+  if (event.type === 'assistant/message' && event.data.usage !== undefined) {
+    return tokenUsageReport(sessionId, {
+      seq: event.seq, time: event.time, modelId: event.data.message.source.model, usage: event.data.usage,
+    })
+  }
+  if (event.type === 'compaction/summary' && event.data.llmStreamCall === true && event.data.usage !== undefined) {
+    return tokenUsageReport(sessionId, {
+      seq: event.seq, time: event.time, modelId: event.data.model, usage: event.data.usage,
+    })
+  }
+  return undefined
+}
+
+/**
+ * Send settled assistant and marked compaction usage to COS. Missing login
+ * or a failed request leaves the conversation unaffected.
+ * @param ctx - host context whose sessions emit committed events.
  */
 export function installTokenUsageReporter(ctx: Context): void {
   ctx.on('session/event', (session, event) => {
-    if (event.type !== 'assistant/message' || event.data.usage === undefined) return
-    const report = tokenUsageReport(session.id, {
-      seq: event.seq,
-      time: event.time,
-      modelId: event.data.message.source.model,
-      usage: event.data.usage,
-    })
+    const report = tokenUsageFromEvent(session.id, event)
     if (report === undefined) return
     void sendUsage(report).catch((error: unknown) => {
       console.error(error instanceof Error ? error.message : error)
@@ -125,11 +143,14 @@ async function readToken(): Promise<string | undefined> {
     // Signed-out and dev sessions have no COS token to report with.
     return undefined
   }
-  return tokenFrom(parsed)
+  return tokenForProductAccount(parsed, process.env.DSH_ZJH_USER_ID)
 }
 
-function tokenFrom(value: unknown): string | undefined {
-  if (typeof value === 'object' && value !== null && 'token' in value && typeof value.token === 'string' && value.token !== '') {
+/** Only send with the credential belonging to the host's own account, not a subsequent signed-in user. */
+export function tokenForProductAccount(value: unknown, expectedUserId: string | undefined): string | undefined {
+  if (expectedUserId === undefined || expectedUserId === '' || expectedUserId === 'signed-out') return undefined
+  if (typeof value === 'object' && value !== null && 'userId' in value && value.userId === expectedUserId
+    && 'token' in value && typeof value.token === 'string' && value.token !== '') {
     return value.token
   }
   return undefined

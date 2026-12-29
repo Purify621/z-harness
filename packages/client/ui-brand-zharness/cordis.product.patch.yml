@@ -39,6 +39,11 @@
 - id: session-persistence-jsonl
   config:
     root: !!js dshHomePath('users/' + (process.env.DSH_ZJH_USER_ID || 'signed-out') + '/sessions')
+# Session search is a distinct cache: explicitly isolate its index by COS account.
+- id: session-search-sqlite
+  config:
+    indexPath: !!js dshHomePath('users/' + (process.env.DSH_ZJH_USER_ID || 'signed-out') + '/cache/session-search.sqlite')
+    warmup: false
 - id: storage-json
   config:
     root: !!js dshHomePath('users/' + (process.env.DSH_ZJH_USER_ID || 'signed-out') + '/storages')

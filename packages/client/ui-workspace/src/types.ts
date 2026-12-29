@@ -7,4 +7,8 @@ export interface WorkspaceNavigationConfig {
   recentViewLimit: Volatile<number>
   /** Maximum time before the first mount waits for initial navigation. Zero skips the wait. */
   initialNavigationWaitMs: Volatile<number>
+  /** Initial pause in milliseconds before repeating an incomplete search; later pauses double up to `searchRetryMaxMs`. */
+  searchRetryMs: Volatile<number>
+  /** Longest pause in milliseconds between repeated searches while the Host reports an incomplete result. */
+  searchRetryMaxMs: Volatile<number>
 }

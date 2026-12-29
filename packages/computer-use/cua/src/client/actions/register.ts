@@ -48,7 +48,7 @@ export function registerCuaActionRows(ctx: Context): void {
 
 /** Share the platform lookup across all rows for the lifetime of this plugin. */
 function observePlatform(ctx: Context, host: SnapshotStore<CuaHostView>): void {
-  ctx.inject(['remote.pluginInventory'], (scope) => {
+  ctx.inject(['remote:pluginInventory'], (scope) => {
     let current = true
     scope.effect(() => () => { current = false })
     const read = async (): Promise<void> => {

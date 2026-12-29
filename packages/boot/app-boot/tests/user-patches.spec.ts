@@ -460,6 +460,41 @@ describe('profile reconciliation settlement', () => {
 })
 
 describe('boot with user patches', () => {
+  it('isolates the product search index and session data by COS account, including signed-out', async () => {
+    const dir = tmp()
+    const home = join(dir, 'home')
+    const productPatch = new URL('../../../client/ui-brand-zharness/cordis.product.patch.yml', import.meta.url)
+    const ids = ['session-search-sqlite', 'session-persistence-jsonl', 'storage-json']
+    const patches = loadOverlayPatches(NAME, productPatch.pathname).filter(row => ids.includes(row.id ?? ''))
+    expect(patches).toHaveLength(3)
+    writeFileSync(join(dir, 'capture.mjs'), 'export function apply() {}\n')
+    writeFileSync(join(dir, 'cordis.yml'), ids.map(id => `- id: ${id}\n  name: ./capture.mjs\n`).join(''))
+    const oldHome = process.env.DSH_HOME
+    const oldUser = process.env.DSH_ZJH_USER_ID
+    try {
+      process.env.DSH_HOME = home
+      for (const user of ['mock-account-a', 'mock-account-b', undefined]) {
+        if (user === undefined) delete process.env.DSH_ZJH_USER_ID
+        else process.env.DSH_ZJH_USER_ID = user
+        const ctx = await boot(NAME, join(dir, 'cordis.yml'), patches)
+        try {
+          const root = join(home, 'users', user ?? 'signed-out')
+          const effective = (id: string): unknown => [...ctx.loader.entries()].find(entry => entry.options.id === id)?.fiber?.effectiveConfig
+          expect(effective('session-search-sqlite')).toMatchObject({
+            indexPath: join(root, 'cache', 'session-search.sqlite'), warmup: false,
+          })
+          expect(effective('session-persistence-jsonl')).toMatchObject({ root: join(root, 'sessions') })
+          expect(effective('storage-json')).toMatchObject({ root: join(root, 'storages') })
+        } finally { await ctx.fiber.dispose() }
+      }
+    } finally {
+      if (oldHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = oldHome
+      if (oldUser === undefined) delete process.env.DSH_ZJH_USER_ID
+      else process.env.DSH_ZJH_USER_ID = oldUser
+    }
+  })
+
   it('applies id-targeted overrides, inserts, and interpolates !!js from the environment', async () => {
     const dir = tmp()
     const userDir = tmp()

@@ -75,3 +75,4 @@ packages/**/src/**/*.d.ts.map
 !packages/**/src/**/use-sync-external-store.d.ts
 !packages/**/src/**/ripgrep.d.ts
 !packages/**/src/**/turndown-plugin-gfm.d.ts
+/review-*.html

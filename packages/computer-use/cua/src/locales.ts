@@ -105,7 +105,7 @@ export const windowAccessQuestion = {
   es: '¿Permitir leer, capturar y controlar esta ventana?',
   fr: 'Autoriser la lecture, la capture et le contrôle de cette fenêtre ?',
   de: 'Lesen, Aufnehmen und Steuern dieses Fensters erlauben?',
-  ru: 'Разрешить чтение, снимки и управление этим окном?',
+  ru: 'Разрешить агенту читать содержимое этого окна, делать его снимки и управлять им?',
   pt: 'Permitir ler, capturar e controlar esta janela?',
 }
 /** Launch consent does not grant access to resulting windows. */
@@ -116,6 +116,6 @@ export const launchAccessQuestion = {
   es: '¿Permitir iniciar esta entrada? El acceso a ventanas se solicita por separado.',
   fr: 'Autoriser le lancement de cette entrée ? L’accès aux fenêtres sera demandé séparément.',
   de: 'Diesen Eintrag starten? Fensterzugriff wird separat angefragt.',
-  ru: 'Разрешить запуск? Доступ к окнам запрашивается отдельно.',
+  ru: 'Разрешить агенту запустить этот элемент? Доступ к окнам запрашивается отдельно.',
   pt: 'Permitir iniciar esta entrada? O acesso às janelas é solicitado separadamente.',
 }
