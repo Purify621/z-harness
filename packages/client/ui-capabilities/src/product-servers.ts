@@ -1,6 +1,6 @@
 /** Product servers are children of the settings plugin, independent of user patch files. */
 import type { Context } from '@deepseek-ai/cordis'
-import * as mcp from '@deepseek-ai/dsh-mcp-client'
+import { apply as applyMcpClient, Config as mcpConfig, inject as mcpInject, name as mcpName } from '@deepseek-ai/dsh-mcp-client'
 import { listMcpScoped, type McpListResult } from './mcp.ts'
 import { preferences } from './policy.ts'
 import type { ProductCatalog, ProductServer } from './product.ts'
@@ -25,7 +25,7 @@ export const PRODUCT_MCP_RECOVERY_MS = 30_000
 export function productServers(ctx: Context, catalog: ProductCatalog, profile: string, home: string) {
   const disabled = preferences(home, 'disabled-product-mcp.json')
   const live = new Map<string, { dispose(): Promise<void> }>()
-  const plugin = { ...mcp, inject: [...mcp.inject, 'credentials'] }
+  const plugin = { name: mcpName, apply: applyMcpClient, Config: mcpConfig, inject: [...mcpInject, 'credentials'] }
   function list(): McpListResult {
     const listing = listMcpScoped(profile, home)
     const taken = new Set(listing.servers.flatMap(row => [row.serverName, row.id]))
@@ -37,7 +37,7 @@ export function productServers(ctx: Context, catalog: ProductCatalog, profile: s
   }
   function connect(server: ProductServer) {
     const { serverName, url, transport, toolLoading } = server
-    const config = mcp.Config({
+    const config = mcpConfig({
       serverName, url, transport, toolLoading, expandTemplates: true,
       headers: { Authorization: '${credential:COS_TOKEN}' },
       startupTimeoutMs: PRODUCT_MCP_STARTUP_TIMEOUT_MS,

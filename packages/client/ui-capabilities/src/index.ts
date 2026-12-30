@@ -7,6 +7,7 @@
  * change — the catalog follows without a dsh restart. */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { apply as applyFilesystemSkills, Config as filesystemSkillsConfig, inject as filesystemSkillsInject, name as filesystemSkillsName } from '@deepseek-ai/dsh-skill-filesystem'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadProduct } from './product.ts'
@@ -32,10 +33,10 @@ export interface Config {
 
 export const inject = ['webServer', 'skills']
 
-/** The provider plugin's structural shape (name/apply export). */
-interface FilesystemSkillPlugin {
-  name: string
-  apply(context: Context, config?: unknown): void
+/** Use the profile's one provider package instance rather than a private copy. */
+const filesystemSkillsPlugin = {
+  name: filesystemSkillsName, inject: filesystemSkillsInject,
+  Config: filesystemSkillsConfig, apply: applyFilesystemSkills,
 }
 
 /** The disposable fiber `ctx.plugin()` returns, as far as we use it. */
@@ -86,9 +87,6 @@ export function apply(ctx: Context, config?: Config): void {
         // interleave dispose and re-plugin on the same provider.
         chain = chain.then(async () => {
           if (disposed) return
-          const mod = (await import('@deepseek-ai/dsh-skill-filesystem')) as unknown as
-            (FilesystemSkillPlugin & { default?: FilesystemSkillPlugin })
-          const plugin = mod.default ?? mod
           if (providerFiber !== undefined) {
             const old = providerFiber
             providerFiber = undefined
@@ -102,7 +100,7 @@ export function apply(ctx: Context, config?: Config): void {
             ...agentSkillMountRoots(),
           ].filter(dir => existsSync(dir))
           try {
-            providerFiber = hostCtx.plugin(plugin, roots.length > 0 ? { customSkillDirs: roots } : {}) as PluginFiber
+            providerFiber = hostCtx.plugin(filesystemSkillsPlugin, roots.length > 0 ? { customSkillDirs: roots } : {}) as PluginFiber
           } catch {
             // Context already disposed: nothing left to mount for.
           }

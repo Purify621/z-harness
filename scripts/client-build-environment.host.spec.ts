@@ -16,6 +16,7 @@ import {
   repositoryGitDirty,
   repositoryVersion,
   resolveClientBuildEnvironment,
+  withProductTitle,
   writeClientBuildRecord,
 } from './client-build-environment.ts'
 import { clientBundle } from '../packages/client/tsdown.client.ts'
@@ -168,6 +169,20 @@ describe('client build environment', () => {
       DSH_CLIENT_TITLE: 'DeepSeek Harness',
       DSH_CLIENT_VERSION: '1.2.3',
     })
+  })
+
+  it('keeps official artifacts official while branding product and local builds', () => {
+    const fixtureRoot = repositoryFixture()
+    write(join(fixtureRoot, 'brand/product.json'), JSON.stringify({ displayName: '智界4.0' }))
+    const repository = repositoryClientBuildEnvironment(fixtureRoot, {})
+    expect(repository.DSH_CLIENT_TITLE).toBe('智界4.0')
+    expect(withProductTitle(fixtureRoot, resolveClientBuildEnvironment(repository))).toEqual(repository)
+    const local = withProductTitle(fixtureRoot, resolveClientBuildEnvironment(repository, 'local'))
+    expect(local.DSH_CLIENT_TITLE).toBe('智界4.0')
+    expect(local.DSH_CLIENT_BUILD_PROFILE).toBe('local')
+    const official = withProductTitle(fixtureRoot, resolveClientBuildEnvironment(repository, 'official'))
+    expect(official).toEqual(officialClientBuildEnvironment(fixtureRoot, {}))
+    expect(official.DSH_CLIENT_TITLE).toBe('DeepSeek Harness')
   })
 
   it('requires source metadata for an explicit local build', () => {

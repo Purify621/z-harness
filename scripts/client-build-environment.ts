@@ -135,12 +135,13 @@ export function repositoryClientBuildEnvironment(
 
 /**
  * Overlay the fork window title when this checkout has a product brand.
- * A root without brand/product.json keeps the environment unchanged.
+ * Official artifacts and a root without brand/product.json keep the environment unchanged.
  * @param root - repository root that may contain brand/product.json.
  * @param environment - public client environment already selected for the build.
  * @returns the same environment, or a copy whose window title is the product name.
  */
 export function withProductTitle<T extends ClientBuildEnvironment>(root: string, environment: T): T {
+  if (environment.DSH_CLIENT_BUILD_PROFILE === 'official') return environment
   const path = resolve(root, 'brand', 'product.json')
   if (!existsSync(path)) return environment
   const value: unknown = JSON.parse(readFileSync(path, 'utf8'))

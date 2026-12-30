@@ -113,9 +113,12 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
 const PEER_REQUIRED_HOST_EXPORTS = {
   // A native group registers its children in the running Loader’s entry tree.
   '@deepseek-ai/cordis-plugin-loader': ['Group'],
-  // Agent notifications must use the installed Agent and scope dispatch implementation; a side conversation's
-  // setup installs model selection into the installed Agent scope.
-  '@deepseek-ai/dsh-agent': ['emitAgentEvent', 'installModelSelection'],
+  // Agent notifications must use the installed Agent and scope dispatch implementation.
+  '@deepseek-ai/dsh-agent': ['emitAgentEvent'],
+  // Branded capabilities mount the profile's installed provider, preserving shared registry identity.
+  '@deepseek-ai/dsh-skill-filesystem': ['apply', 'Config', 'inject', 'name'],
+  // MCP connections share the profile's server-name reservations and server registration.
+  '@deepseek-ai/dsh-mcp-client': ['apply', 'Config', 'inject', 'name'],
   // Migration must use the installed attachment provider's on-disk layout and image normalization.
   '@deepseek-ai/dsh-attachment-local': ['importLocalAttachment'],
   // Task declarations and selection use the profile's installed auxiliary service.

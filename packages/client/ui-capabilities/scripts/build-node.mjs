@@ -26,7 +26,7 @@ await build({
   // yaml stays external: bundling its CJS dist into the ESM output makes
   // esbuild's require shim throw "Dynamic require of process" under the
   // loader's real-ESM import. The profile installs it from "dependencies".
-  // skill-filesystem is dynamically imported as a host-plane provider.
+  // The installed skill-filesystem and MCP client are host-plane peers; keep shared provider identity.
   external: ['@deepseek-ai/cordis', '@deepseek-ai/dsh-mcp-client', 'yaml', '@deepseek-ai/dsh-skill-filesystem'],
   define: {
     'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'production'),
