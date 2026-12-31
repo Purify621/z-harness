@@ -87,7 +87,7 @@ describe('ui-settings-general shell', () => {
     const c = await start()
     expect(c.ctx.slots.entries('sidebar.settings').map(entry => entry.component)).toEqual([SettingsRoot])
     for (const name of CHILD_NAMES) expect(c.ctx.slots.spec(name)).toEqual(CHILD_SPECS[name])
-    expect(c.ctx.settingsNavigation.open).toEqual(expect.any(Function))
+    expect(typeof c.ctx.settingsNavigation.open).toBe('function')
   }, COLD_BOOT_TIMEOUT_MS)
 
   it('opens the shared settings dialog on a section through settingsNavigation and withdraws it with the shell', async ({ start }) => {

@@ -1,5 +1,6 @@
 /** Zhijie desktop releases published by the COS version page. */
 
+import { CosError } from './cos-error.ts'
 import { createHash } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
@@ -71,7 +72,7 @@ export async function findZhijieUpdate(
   const payload = await readAction(response)
   const data = record(payload.data)
   const list = data?.list
-  if (!Array.isArray(list)) throw new Error('没有读到版本列表')
+  if (!Array.isArray(list)) throw new CosError('没有读到版本列表', 'COS_UPDATE_INVALID_RESPONSE')
   return selectZhijieRelease(currentVersion, list)
 }
 
@@ -100,10 +101,12 @@ export async function downloadZhijieInstaller(
   )
   const linked = await readAction(link)
   const urlValue = record(linked.data)?.url
-  if (typeof urlValue !== 'string' || urlValue === '') throw new Error('没有读到安装包下载地址')
+  if (typeof urlValue !== 'string' || urlValue === '') {
+    throw new CosError('没有读到安装包下载地址', 'COS_UPDATE_INVALID_RESPONSE')
+  }
   const downloadUrl = new URL(urlValue, origin).href
   const file = await fetchImpl(downloadUrl, init)
-  if (!file.ok || file.body === null) throw new Error('安装包下载失败')
+  if (!file.ok || file.body === null) throw new CosError('安装包下载失败', 'COS_UPDATE_DOWNLOAD_FAILED')
   const length = Number(file.headers.get('content-length'))
   const total = Number.isFinite(length) && length > 0 ? length : undefined
   const directory = join(tmpdir(), 'zharness-update')
@@ -127,7 +130,7 @@ export async function downloadZhijieInstaller(
     const actual = hash.digest('hex')
     const expected = release.sha256.trim().toLowerCase()
     if (expected !== '' && actual.toLowerCase() !== expected) {
-      throw new Error('安装包校验不一致')
+      throw new CosError('安装包校验不一致', 'COS_UPDATE_INTEGRITY_MISMATCH')
     }
     complete = true
     return path
@@ -176,12 +179,12 @@ function parseJson(value: string): unknown {
 }
 
 async function readAction(response: Response): Promise<{ code?: unknown; msg?: unknown; data?: unknown }> {
-  if (!response.ok) throw new Error('检查更新失败')
+  if (!response.ok) throw new CosError('检查更新失败', 'COS_UPDATE_REQUEST_FAILED')
   const payload: unknown = await response.json()
   const body = record(payload)
-  if (body === undefined) throw new Error('检查更新失败')
+  if (body === undefined) throw new CosError('检查更新失败', 'COS_UPDATE_INVALID_RESPONSE')
   if (body.code !== 200 && body.code !== '200') {
-    throw new Error(text(body.msg) || '检查更新失败')
+    throw new CosError(text(body.msg) || '检查更新失败', 'COS_UPDATE_REQUEST_FAILED')
   }
   return body
 }

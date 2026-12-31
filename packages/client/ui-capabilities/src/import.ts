@@ -7,6 +7,7 @@
  * outside its tree.
  */
 
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import { basename, extname, join, resolve, sep } from 'node:path'
@@ -145,18 +146,18 @@ export function analyzeSource(sourcePath: string): { kind: 'dir' | 'file'; items
   try {
     stats = statSync(sourcePath)
   } catch {
-    throw new Error('source path does not exist')
+    throw new HarnessError('source path does not exist', 'IMPORT_SOURCE_MISSING')
   }
   if (stats.isFile()) {
-    if (extname(sourcePath).toLowerCase() !== '.md') throw new Error('only folders, ZIP archives, and .md files can be imported')
+    if (extname(sourcePath).toLowerCase() !== '.md') throw new HarnessError('only folders, ZIP archives, and .md files can be imported', 'INVALID_IMPORT_SOURCE')
     const name = flatName(sourcePath)
-    if (name === null) throw new Error('cannot derive a kebab-case name for this file')
+    if (name === null) throw new HarnessError('cannot derive a kebab-case name for this file', 'INVALID_SKILL_NAME')
     return { kind: 'file', items: [{ path: sourcePath, kind: 'flat', name }] }
   }
   const hasOwnDoc = existsSync(join(sourcePath, 'SKILL.md'))
   if (hasOwnDoc) {
     const name = bundleName(sourcePath)
-    if (name === null) throw new Error('cannot derive a kebab-case name for this skill')
+    if (name === null) throw new HarnessError('cannot derive a kebab-case name for this skill', 'INVALID_SKILL_NAME')
     return { kind: 'dir', items: [{ path: sourcePath, kind: 'bundle', name }] }
   }
   const items: SourceItem[] = []
@@ -164,7 +165,7 @@ export function analyzeSource(sourcePath: string): { kind: 'dir' | 'file'; items
   try {
     entries = readdirSync(sourcePath, { withFileTypes: true })
   } catch {
-    throw new Error('source folder is not readable')
+    throw new HarnessError('source folder is not readable', 'IMPORT_SOURCE_UNREADABLE')
   }
   for (const entry of entries) {
     if (entry.isSymbolicLink()) continue
@@ -177,7 +178,7 @@ export function analyzeSource(sourcePath: string): { kind: 'dir' | 'file'; items
       if (name !== null) items.push({ path: child, kind: 'flat', name })
     }
   }
-  if (items.length === 0) throw new Error('no skills found in source (looking for skill folders with SKILL.md, or .md files)')
+  if (items.length === 0) throw new HarnessError('no skills found in source (looking for skill folders with SKILL.md, or .md files)', 'SKILLS_NOT_FOUND')
   return { kind: 'dir', items }
 }
 
@@ -220,28 +221,28 @@ export function importSkills(sourcePath: string, destDir: string, conflict: Conf
 /** Decode + validate + extract a base64 ZIP into a staging dir. */
 export function stageZip(base64: string, dshHome?: string): { root: string; contentDir: string } {
   const bytes = Buffer.from(base64, 'base64')
-  if (bytes.length === 0) throw new Error('empty upload')
-  if (bytes.length > ZIP_MAX_BYTES) throw new Error(`archive too large (max ${Math.floor(ZIP_MAX_BYTES / 1024 / 1024)} MiB)`)
+  if (bytes.length === 0) throw new HarnessError('empty upload', 'EMPTY_UPLOAD')
+  if (bytes.length > ZIP_MAX_BYTES) throw new HarnessError(`archive too large (max ${Math.floor(ZIP_MAX_BYTES / 1024 / 1024)} MiB)`, 'ZIP_TOO_LARGE')
   let entries: Record<string, Uint8Array>
   try {
     entries = unzipSync(bytes)
   } catch {
-    throw new Error('not a readable ZIP archive')
+    throw new HarnessError('not a readable ZIP archive', 'INVALID_ZIP')
   }
   const names = Object.keys(entries)
-  if (names.length > ZIP_MAX_ENTRIES) throw new Error(`too many archive entries (max ${ZIP_MAX_ENTRIES})`)
+  if (names.length > ZIP_MAX_ENTRIES) throw new HarnessError(`too many archive entries (max ${ZIP_MAX_ENTRIES})`, 'ZIP_ENTRY_LIMIT')
   let total = 0
   for (const data of Object.values(entries)) total += data.length
-  if (total > ZIP_MAX_TOTAL_BYTES) throw new Error(`archive expands beyond ${Math.floor(ZIP_MAX_TOTAL_BYTES / 1024 / 1024)} MiB`)
+  if (total > ZIP_MAX_TOTAL_BYTES) throw new HarnessError(`archive expands beyond ${Math.floor(ZIP_MAX_TOTAL_BYTES / 1024 / 1024)} MiB`, 'ZIP_EXPANSION_LIMIT')
 
   const root = join(pluginStateDir(dshHome), 'imports', `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`)
   const contentDir = join(root, 'content')
   for (const name of names) {
     const safe = safeZipName(name)
-    if (safe === null) throw new Error(`archive contains an unsafe entry name: ${name.slice(0, 80)}`)
+    if (safe === null) throw new HarnessError(`archive contains an unsafe entry name: ${name.slice(0, 80)}`, 'UNSAFE_ZIP_ENTRY')
     const target = resolve(contentDir, safe)
     if (target !== contentDir && !target.startsWith(contentDir + sep)) {
-      throw new Error(`archive entry escapes the staging directory: ${name.slice(0, 80)}`)
+      throw new HarnessError(`archive entry escapes the staging directory: ${name.slice(0, 80)}`, 'ZIP_PATH_ESCAPE')
     }
   }
   for (const [name, data] of Object.entries(entries)) {
@@ -274,7 +275,7 @@ function unwrapSingleDir(contentDir: string): string {
     const dirs = entries.filter(entry => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules')
     const looseMd = entries.filter(entry => entry.isFile() && entry.name.toLowerCase().endsWith('.md'))
     if (looseMd.length > 0 || dirs.length !== 1) return current
-    const only = dirs[0]
+    const only = dirs.at(0)
     if (only === undefined) return current
     current = join(current, only.name)
   }

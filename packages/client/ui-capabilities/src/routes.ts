@@ -106,15 +106,20 @@ function toSkillRow(
   const packaged = skill.source === 'custom' && dir !== undefined && dirname(dir) === packagedSkillsDir()
   const builtin = Boolean(product) || packaged
   const agent = !product && !packaged && skill.source === 'custom' ? agentSourceOf(dir, homedir()) : undefined
+  let source = skill.source
+  if (product) source = 'product'
+  else if (packaged) source = 'bundled'
+  const productRows = product?.servers.map(serverName => ({ serverName, state: 'unavailable' })) ?? []
+  const services = product && host && listing ? productServices(host, listing, product.servers) : productRows
   return {
     ...skill,
     ...(product ? {
       product: {
         ...product,
-        services: host && listing ? productServices(host, listing, product.servers) : product.servers.map(serverName => ({ serverName, state: 'unavailable' })),
+        services,
       },
     } : {}),
-    source: product ? 'product' : packaged ? 'bundled' : skill.source,
+    source,
     editable: !builtin && skillWritable(skill, dir, dshHome),
     removable: skill.source === 'user-dsh',
     copyable: builtin && dir !== undefined,
@@ -193,7 +198,7 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
   const register = (
     path: string,
     method: 'GET' | 'POST',
-    handler: (request: IncomingMessage, response: ServerResponse) => Promise<void>,
+    handler: (request: IncomingMessage, response: ServerResponse) => void | Promise<void>,
     errorStatus?: number,
   ) => host.webServer.register({
     kind: 'exact',
@@ -208,8 +213,8 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
       }
     },
   })
-  const disposers = [policy.dispose,
-    register('/dsh-plugin-capabilities/workspaces', 'GET', async (_request, response) => {
+  const disposers = [() => { policy.dispose() },
+    register('/dsh-plugin-capabilities/workspaces', 'GET', (_request, response) => {
       sendJson(response, 200, listWorkspaces(host))
     }),
 
@@ -352,7 +357,7 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
       for (const name of names) {
         const row = catalog.get(name)
         if (row?.path === undefined || !toSkillRow(row, process.env.DSH_HOME, config.product, host).policyEditable) {
-          sendJson(response, 409, { error: `Skill unavailable: ${String(name)}` })
+          sendJson(response, 409, { error: `Skill unavailable: ${name}` })
           return
         }
         paths.push(row.path)
@@ -397,9 +402,11 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
           sendJson(response, 403, { error: 'built-in skills cannot be opened as folders' })
           return
         }
-        dir = definition.path !== undefined
-          ? definition.path.replace(/[/\\]SKILL\.md$/, '').replace(/[/\\][^/\\]+\.md$/, '')
-          : definition.resourceBase?.kind === 'directory' ? definition.resourceBase.path : undefined
+        if (definition.path !== undefined) {
+          dir = definition.path.replace(/[/\\]SKILL\.md$/, '').replace(/[/\\][^/\\]+\.md$/, '')
+        } else if (definition.resourceBase?.kind === 'directory') {
+          dir = definition.resourceBase.path
+        }
       } else if (body.target === 'root') {
         if (typeof body.id !== 'string') {
           sendJson(response, 400, { error: 'id is required' })
@@ -464,7 +471,7 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
       sendJson(response, 400, { error: 'source.kind must be folder, file, or zip' })
     }, 400),
 
-    register('/dsh-plugin-capabilities/roots', 'GET', async (_request, response) => {
+    register('/dsh-plugin-capabilities/roots', 'GET', (_request, response) => {
       sendJson(response, 200, { roots: loadState().skillRoots.map(toRootView) })
     }),
 
@@ -474,13 +481,12 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
         sendJson(response, 400, { error: 'kind must be local or git' })
         return
       }
-      const entry = body.kind === 'local'
-        ? typeof body.path === 'string' && body.path.trim() !== ''
-          ? await addLocalRepo(body.path)
-          : undefined
-        : typeof body.url === 'string' && body.url.trim() !== ''
-          ? await addGitRepo(body.url)
-          : undefined
+      let entry: Awaited<ReturnType<typeof addLocalRepo>> | undefined
+      if (body.kind === 'local' && typeof body.path === 'string' && body.path.trim() !== '') {
+        entry = await addLocalRepo(body.path)
+      } else if (body.kind === 'git' && typeof body.url === 'string' && body.url.trim() !== '') {
+        entry = await addGitRepo(body.url)
+      }
       if (entry === undefined) {
         sendJson(response, 400, { error: body.kind === 'local' ? 'path is required' : 'url is required' })
         return
@@ -578,7 +584,7 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
       await saveMcp(input, scope, response)
     }, 500),
 
-    register('/dsh-plugin-capabilities/mcp', 'GET', async (_request, response) => {
+    register('/dsh-plugin-capabilities/mcp', 'GET', (_request, response) => {
       const listing = listingForSettings()
       sendJson(response, 200, {
         servers: listing.servers.map((row) => {
@@ -658,7 +664,7 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
         return
       }
       const abort = new AbortController()
-      response.once('close', () => abort.abort())
+      response.once('close', () => { abort.abort() })
       const result = await runtime.probe(abort.signal)
       const clean = result.closeConfirmed && result.cleanupError === undefined
       sendJson(response, 200, {
@@ -696,7 +702,7 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
       const applied = await applyPatches()
       sendJson(response, 200, { ok: true, id, scope: toScope, applied, restartNeeded: !applied })
     }, 500),
-    register('/dsh-plugin-capabilities/import/scan', 'GET', async (_request, response) => {
+    register('/dsh-plugin-capabilities/import/scan', 'GET', (_request, response) => {
       sendJson(response, 200, {
         servers: scanAllMcp(),
         // ServerNames present in either patch layer, so the browser can

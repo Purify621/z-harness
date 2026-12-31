@@ -31,9 +31,10 @@ describe('Zhijie desktop update', () => {
 
   it('reads the version list from the login origin', async () => {
     const fetchImpl: typeof fetch = async (input, init) => {
-      expect(String(input)).toBe(`${origin}/api/app/AppVersion/getList`)
+      const request = new Request(input, init)
+      expect(request.url).toBe(`${origin}/api/app/AppVersion/getList`)
       expect(new Headers(init?.headers).get('Authorization')).toBe('token-1')
-      const body = JSON.parse(String(init?.body)) as { clientType: string }
+      const body = JSON.parse(await request.text()) as { clientType: string }
       expect(body.clientType).toBe('ZHIJIE')
       return jsonResponse({
         code: 200,
@@ -43,10 +44,32 @@ describe('Zhijie desktop update', () => {
     await expect(findZhijieUpdate(origin, 'token-1', '0.2.3-alpha.4', fetchImpl)).resolves.toMatchObject({ version: '0.2.5', fileId: 'pack' })
   })
 
+  it('distinguishes invalid release metadata from a request failure', async () => {
+    const malformed: typeof fetch = async () => jsonResponse({ code: 200, data: {} })
+    await expect(findZhijieUpdate(origin, 'token-1', '0.2.3-alpha.4', malformed))
+      .rejects.toMatchObject({ name: 'CosError', code: 'COS_UPDATE_INVALID_RESPONSE', message: '没有读到版本列表' })
+    const failed: typeof fetch = async () => jsonResponse(null, 500)
+    await expect(findZhijieUpdate(origin, 'token-1', '0.2.3-alpha.4', failed))
+      .rejects.toMatchObject({ name: 'CosError', code: 'COS_UPDATE_REQUEST_FAILED', message: '检查更新失败' })
+  })
+
+  it('rejects an installer whose downloaded bytes do not match its published checksum', async () => {
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = new Request(input).url
+      if (url.includes('/api/file/Download/appinstaller/')) {
+        return jsonResponse({ code: 200, data: { url: '/api/file/Download?encryption=ticket' } })
+      }
+      return new Response(exe)
+    }
+    await expect(downloadZhijieInstaller(origin, 'token-1', {
+      version: '0.2.5', description: '', sha256: '0'.repeat(64), fileId: 'pack id', fileName: 'zharness.exe',
+    }, fetchImpl)).rejects.toMatchObject({ name: 'CosError', code: 'COS_UPDATE_INTEGRITY_MISMATCH', message: '安装包校验不一致' })
+  })
+
   it('downloads the installer through the COS file ticket and checks SHA-256', async () => {
     const sha256 = createHash('sha256').update(exe).digest('hex')
     const fetchImpl: typeof fetch = async (input) => {
-      const url = String(input)
+      const url = new Request(input).url
       if (url.includes('/api/file/Download/appinstaller/')) {
         return jsonResponse({ code: 200, data: { url: '/api/file/Download?encryption=ticket' } })
       }

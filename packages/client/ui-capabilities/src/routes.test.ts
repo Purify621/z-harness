@@ -1,8 +1,9 @@
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import { HarnessError } from '@deepseek-ai/dsh-error'
+import { IncomingMessage, ServerResponse } from 'node:http'
+import { Socket } from 'node:net'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Readable } from 'node:stream'
 import { expect, it, vi } from 'vitest'
 import { mountCapabilitiesRoutes } from './routes.ts'
 import type { CapabilitiesHost, WebServerService } from './types.ts'
@@ -22,21 +23,28 @@ it('keeps POST method, origin and per-route JSON failure guards, including separ
     },
     skills: {
       registerDisabledFiles: () => () => {},
-      list: async () => [],
-      get: async () => undefined,
+      list: () => Promise.resolve([]),
+      get: () => Promise.resolve(undefined),
       catalogDescription: () => '',
     },
   }
   const dispose = mountCapabilitiesRoutes(host, { profileDirPath: home, dshHomePath: home, remountProvider: async () => {} })
   async function call(path: string, method: string, origin: string) {
-    const request = Object.assign(Readable.from([Buffer.from('invalid JSON')]), {
-      method, headers: { origin, host: 'localhost:3080' }, socket: { remoteAddress: '127.0.0.1' },
-    }) as unknown as IncomingMessage
-    const response = { writeHead: vi.fn(), end: vi.fn() }
+    const socket = new Socket()
+    Object.defineProperty(socket, 'remoteAddress', { value: '127.0.0.1' })
+    const request = new IncomingMessage(socket)
+    request.method = method
+    request.headers = { origin, host: 'localhost:3080' }
+    request.push(Buffer.from('invalid JSON'))
+    request.push(null)
+    const response = new ServerResponse(request)
+    const writeHead = vi.spyOn(response, 'writeHead').mockReturnValue(response)
+    const end = vi.spyOn(response, 'end').mockReturnValue(response)
     const route = routes.get('/dsh-plugin-capabilities/' + path)
-    if (!route) throw new Error('Missing route: ' + path)
-    await route.handler(request, response as unknown as ServerResponse)
-    return response
+    if (!route) throw new HarnessError('Missing route: ' + path, 'TEST_ROUTE_MISSING')
+    await route.handler(request, response)
+    socket.destroy()
+    return { writeHead, end }
   }
   try {
     const origin = 'http://localhost:3080'

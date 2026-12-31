@@ -9,9 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The panel can supply a `leaveGuard` to a section through `settings.section.view`. A section with an unsaved draft can defer navigation until the user confirms leaving. The section clears its handler on unmount.
-
-This package lets web-client features expose editable preferences backed by the Host settings document without implementing their own transport or schema handling. Each feature gets namespace-scoped reads and writes, atomic multi-field updates, schema validation, and protection against silently overwriting concurrent changes. It also provides the standard extension points for settings chrome, pages, header actions, and onboarding while rendering no interface itself. Any preference-owning feature can use it without depending on a presentation package; a separate package provides the settings shell.
+Web-client features can expose editable preferences backed by Host settings without writing their own transport or schema handling. They gain scoped reads, atomic updates, validation, and conflict protection. Separate presentation packages provide the settings shell, and sections can protect unsaved drafts.
 
 ## Table of Contents
 
@@ -26,6 +24,10 @@ This package lets web-client features expose editable preferences backed by the 
 
 <a id="use-this-package"></a>
 ## Use this package
+
+The panel can supply a `leaveGuard` to a section through `settings.section.view`. A section with an unsaved draft can defer navigation until the user confirms leaving. The section clears its handler on unmount.
+
+This package lets web-client features expose editable preferences backed by the Host settings document without implementing their own transport or schema handling. Each feature gets namespace-scoped reads and writes, atomic multi-field updates, schema validation, and protection against silently overwriting concurrent changes. It also provides the standard extension points for settings chrome, pages, header actions, and onboarding while rendering no interface itself. Any preference-owning feature can use it without depending on a presentation package; a separate package provides the settings shell.
 
 Feature plugins use this package to store and edit their preferences without re-implementing transport or schema handling. Mount it once per composition; it injects the `remote` service with its `settings` namespace and owns the single `settings.describe` reader in the browser.
 

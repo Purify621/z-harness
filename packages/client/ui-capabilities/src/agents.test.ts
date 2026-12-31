@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { agentSkillRoots, scanAllMcp, scanClaudeMcp, scanCodexMcp, scanCursorMcp, scanGeminiMcp } from './agents.ts'
 
 const home = mkdtempSync(join(tmpdir(), 'dsh-caps-agents-'))
-afterAll(() => rmSync(home, { recursive: true, force: true }))
+afterAll(() => { rmSync(home, { recursive: true, force: true }) })
 
 const CLAUDE_JSON = {
   mcpServers: {

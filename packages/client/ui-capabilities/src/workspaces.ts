@@ -21,7 +21,7 @@ function workspaceBasename(path: string): string {
 
 /** Enumerate registered workspaces; `supported:false` hides the picker. */
 export function listWorkspaces(host: CapabilitiesHost): { supported: boolean; items: WorkspaceView[] } {
-  const registry = host.get?.('workspaceRegistry') as WorkspaceRegistryLike | undefined
+  const registry = host.get?.('workspaceRegistry') as WorkspaceRegistryLike | null | undefined
   if (registry === null || registry === undefined || typeof registry.list !== 'function') {
     return { supported: false, items: [] }
   }
@@ -36,9 +36,9 @@ export function listWorkspaces(host: CapabilitiesHost): { supported: boolean; it
   for (const row of rows) {
     if (typeof row !== 'object' || row === null) continue
     const record = row as Record<string, unknown>
-    const path = typeof record.path === 'string' && record.path.trim() !== ''
-      ? record.path
-      : typeof record.cwd === 'string' && record.cwd.trim() !== '' ? record.cwd : undefined
+    let path: string | undefined
+    if (typeof record.path === 'string' && record.path.trim() !== '') path = record.path
+    else if (typeof record.cwd === 'string' && record.cwd.trim() !== '') path = record.cwd
     if (path === undefined || seen.has(path)) continue
     seen.add(path)
     let available = false

@@ -755,6 +755,8 @@ export interface AccountNotificationsConfig {
 export interface Config {
   /** Profile whose patch layer holds the MCP rows; defaults to argv or `web`. */
   profile?: string
+  /** Enable the product-owned catalog in branded profiles. */
+  product?: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-capabilities -->
@@ -6250,7 +6252,7 @@ export interface Config {
 - `source`: [`packages/skill/tool-skill/src/index.ts`](../packages/skill/tool-skill/src/index.ts)
 
 ```ts config-catalog
-/** Model-facing skill catalog configuration. */
+/** Model-facing catalog options. */
 export interface Config {
   /** Maximum normalized description length rendered in the session catalog; minimum 3. */
   catalogDescriptionMaxLength?: number

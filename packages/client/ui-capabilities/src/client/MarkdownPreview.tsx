@@ -13,7 +13,7 @@ import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 
 const parse = (text: string): string =>
-  DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks: false }) as string)
+  DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks: false }))
 
 export function MarkdownPreview(props: { text: string }): ReactElement {
   const html = useMemo(() => parse(props.text), [props.text])

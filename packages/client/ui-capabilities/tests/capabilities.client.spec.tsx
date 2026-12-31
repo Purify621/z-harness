@@ -8,11 +8,11 @@ import { zh } from '../src/client/locales.ts'
 import { mcpErrorKey } from '../src/client/mcp-error.ts'
 
 // The production module loader exposes the client entry under the package id.
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => ({
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => ({
   IconApiOutline14: undefined,
   IconRefreshOutline14: undefined,
   IconSkillOutline16: undefined,
-  ...await import('@deepseek-ai/dsh-client-ui-primitives/client'),
+  ...await vi.importActual<typeof import('@deepseek-ai/dsh-client-ui-primitives/client')>('@deepseek-ai/dsh-client-ui-primitives/client'),
 }))
 
 const t = (key: string) => zh[key as keyof typeof zh]
@@ -24,6 +24,12 @@ it('previews both JSON examples with a server name and connection details', () =
   expect(parseMcpJson(mcpJsonExample('streamable-http'))).toMatchObject({
     transport: 'streamable-http', serverName: 'remote-tools', url: 'https://example.com/mcp',
   })
+})
+
+it('rejects empty and multi-server wrapper configurations without indexing a missing entry', () => {
+  expect(parseMcpJson('{"mcpServers":{}}')).toEqual({ error: 'mcpServers object is empty' })
+  expect(parseMcpJson('{"mcpServers":{"one":{},"two":{}}}')).toEqual({ error: 'singleServer' })
+  expect(parseMcpJson('{"servers":{"one":null}}')).toEqual({ error: 'server entry is not an object' })
 })
 
 const unused = async (): Promise<never> => { throw new Error('Unexpected write') }
@@ -54,7 +60,7 @@ it('keeps the filtered catalog behind details and changes only selected skills i
   fireEvent.click(screen.getByText(zh.batch))
   fireEvent.click(screen.getByRole('checkbox', { name: /全选/ }))
   fireEvent.click(screen.getByText(zh.disableAction + ' (1)'))
-  await waitFor(() => expect(policy).toHaveBeenCalledWith(['finance'], false, undefined))
+  await waitFor(() => { expect(policy).toHaveBeenCalledWith(['finance'], false, undefined) })
   const workspace = screen.getByRole('button', { name: new RegExp(zh.workspaceLabel) })
   fireEvent.click(workspace)
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Other workspace' }))
@@ -64,7 +70,7 @@ it('keeps the filtered catalog behind details and changes only selected skills i
   expect(screen.queryByRole('switch')).toBeNull()
   fireEvent.click(workspace)
   fireEvent.click(await screen.findByRole('menuitem', { name: zh.workspaceAll }))
-  await waitFor(() => expect(screen.getAllByRole('switch')).toHaveLength(1))
+  await waitFor(() => { expect(screen.getAllByRole('switch')).toHaveLength(1) })
   expect(screen.getByDisplayValue('finance')).toBeDefined()
 })
 
@@ -95,7 +101,7 @@ it('reviews a pasted server before saving and rejects multiple entries', async (
   fireEvent.click(screen.getByRole('button', { name: zh.manual }))
   expect(screen.getByDisplayValue('local')).toBeDefined()
   fireEvent.click(screen.getByText(zh.save))
-  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ command: 'local', serverName: 'demo' })))
+  await waitFor(() => { expect(save).toHaveBeenCalledWith(expect.objectContaining({ command: 'local', serverName: 'demo' })) })
 })
 
 it('maps a closed socket to a readable connection error', () => {
@@ -139,7 +145,7 @@ it('hides open-folder for product skills and keeps a single-row connection test'
   expect(await screen.findByText('成本中心')).toBeDefined()
   expect(screen.getByText((_, node) => node?.classList.contains('dpc-count') === true && node.textContent === '共 2 · 已连接 1 · 异常 1')).toBeDefined()
   fireEvent.click(screen.getAllByText(zh.checkLabel)[0]!)
-  await waitFor(() => expect(check).toHaveBeenCalledTimes(1))
+  await waitFor(() => { expect(check).toHaveBeenCalledTimes(1) })
   expect(check).toHaveBeenCalledWith('product:cos-cost', 'global')
   expect(await screen.findAllByText(zh.errorClosed)).not.toHaveLength(0)
   expect(screen.queryByText(zh.checkRunning)).toBeNull()

@@ -5,12 +5,13 @@
  * land in the catalog without any restart.
  */
 
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-/** @returns The directory shipped with the plugin, shared by discovery and Settings. */
+/** Resolve the packaged skill directory shared by discovery and Settings. */
 export function packagedSkillsDir(): string {
   return join(dirname(fileURLToPath(import.meta.url)), '..', 'skills')
 }
@@ -83,7 +84,7 @@ export function writeSkill(input: SkillInput, dshHome?: string): string {
  * @returns a kebab-case name that is unused under the user skills root.
  */
 export function personalCopyName(base: string, dshHome?: string): string {
-  if (!SKILL_NAME_RE.test(base)) throw new Error('name must be kebab-case (a-z, 0-9, dashes)')
+  if (!SKILL_NAME_RE.test(base)) throw new HarnessError('name must be kebab-case (a-z, 0-9, dashes)', 'INVALID_SKILL_NAME')
   const root = userSkillsDir(dshHome)
   let candidate = `${base}-personal`
   let suffix = 2
@@ -115,11 +116,11 @@ function copiedFiles(dir: string): string[] {
  * @returns the written destination directory.
  */
 export function copySkillDirectory(sourceDir: string, name: string, dshHome?: string): string {
-  if (!SKILL_NAME_RE.test(name)) throw new Error('name must be kebab-case (a-z, 0-9, dashes)')
+  if (!SKILL_NAME_RE.test(name)) throw new HarnessError('name must be kebab-case (a-z, 0-9, dashes)', 'INVALID_SKILL_NAME')
   const sourceFile = join(sourceDir, 'SKILL.md')
-  if (!existsSync(sourceFile)) throw new Error('skill source is missing SKILL.md')
+  if (!existsSync(sourceFile)) throw new HarnessError('skill source is missing SKILL.md', 'SKILL_SOURCE_MISSING')
   const dest = skillDir(name, dshHome)
-  if (existsSync(dest)) throw new Error('skill already exists')
+  if (existsSync(dest)) throw new HarnessError('skill already exists', 'SKILL_ALREADY_EXISTS')
   mkdirSync(userSkillsDir(dshHome), { recursive: true })
   cpSync(sourceDir, dest, { recursive: true })
   const copied = readFileSync(join(dest, 'SKILL.md'), 'utf8')
@@ -160,7 +161,7 @@ export function updateSkillFile(file: string, input: SkillInput): void {
   const text = readFileSync(file, 'utf8')
   const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)
   const frontmatter = match?.[1]
-  if (frontmatter === undefined) throw new Error('skill file has no frontmatter block')
+  if (frontmatter === undefined) throw new HarnessError('skill file has no frontmatter block', 'SKILL_FRONTMATTER_MISSING')
   const newline = text.includes('\r\n---') ? '\r\n' : '\n'
   const lines = frontmatter.split(/\r?\n/)
   const kept = lines.filter(line => !/^(name|description|whenToUse|disable-model-invocation|user-invocable):/.test(line))

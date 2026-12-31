@@ -52,14 +52,15 @@
   ],
   "scripts": {
     "bundle": "node scripts/build-node.mjs && node scripts/build-client.mjs && node scripts/verify-bundle.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc-compat -p tsconfig.json --noEmit",
     "test:host": "vitest run --config vitest.host.config.mjs",
     "test": "vitest run --passWithNoTests"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-mcp-client": "workspace:*",
-    "@deepseek-ai/dsh-skill-filesystem": "workspace:*"
+    "@deepseek-ai/dsh-skill-filesystem": "workspace:*",
+    "@deepseek-ai/dsh-error": "workspace:*"
   },
   "dependencies": {
     "fflate": "^0.8.2",
@@ -80,6 +81,7 @@
     "marked": "^18.0.10",
     "react": "^19.3.1",
     "typescript": "^5.6.0",
-    "vitest": "^2.1.1"
+    "vitest": "^2.1.1",
+    "@deepseek-ai/dsh-error": "workspace:*"
   }
 }

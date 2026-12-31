@@ -8,14 +8,30 @@
     "src"
   ],
   "references": [
-    { "path": "../../packages/boot/remote-config" },
-    { "path": "../../packages/host/authentication-desktop" },
-    { "path": "../../vendor/cordis" },
-    { "path": "../../packages/core/agent" },
-    { "path": "../../packages/api/workspace-files/tsconfig.host.json" },
-    { "path": "../../packages/jobs/jobs" },
-    { "path": "../../packages/schedule/schedule" },
-    { "path": "../../packages/workspace/workspace" },
+    {
+      "path": "../../packages/boot/remote-config"
+    },
+    {
+      "path": "../../packages/host/authentication-desktop"
+    },
+    {
+      "path": "../../vendor/cordis"
+    },
+    {
+      "path": "../../packages/core/agent"
+    },
+    {
+      "path": "../../packages/api/workspace-files/tsconfig.host.json"
+    },
+    {
+      "path": "../../packages/jobs/jobs"
+    },
+    {
+      "path": "../../packages/schedule/schedule"
+    },
+    {
+      "path": "../../packages/workspace/workspace"
+    },
     {
       "path": "../cli"
     },
@@ -57,6 +73,9 @@
     },
     {
       "path": "../../packages/util/brand"
+    },
+    {
+      "path": "../../packages/util/error"
     }
   ]
 }

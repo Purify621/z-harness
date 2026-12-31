@@ -1,4 +1,5 @@
 /** Browser requests for selected catalogue entries. No method sends a prompt. */
+import { MaterialError } from '../error.ts'
 import { route, type FileStatus, type Material, type Library, type MaterialId } from '../protocol.ts'
 
 const bridge = (globalThis as { __DSH_HOST_PATHS__?: {
@@ -21,7 +22,7 @@ export async function grant(file: File): Promise<{ path: string; proof: string }
 }
 
 function checked(response: Response) {
-  if (!response.ok) throw new Error(`Library request failed (${response.status})`)
+  if (!response.ok) throw new MaterialError(`Library request failed (${response.status})`, 'MATERIAL_REQUEST_FAILED')
   return response
 }
 
@@ -72,10 +73,10 @@ export async function inspect(id: MaterialId, signal: AbortSignal): Promise<File
 export async function add(file: File, copy: boolean, replace?: MaterialId): Promise<{ id: MaterialId }> {
   if (!copy) {
     const approved = await grant(file)
-    if (!approved) throw new Error('Native file selection required')
+    if (!approved) throw new MaterialError('Native file selection required', 'MATERIAL_GRANT_UNAVAILABLE')
     return submit<{ id: MaterialId }>({ op: 'add', ...approved, replace })
   }
-  if (replace) throw new Error('Cannot relink without a native file')
+  if (replace) throw new MaterialError('Cannot relink without a native file', 'MATERIAL_RELINK_REQUIRES_NATIVE_FILE')
   const response = checked(await fetch(route + '?upload=' + encodeURIComponent(file.name), {
     method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' },
   }))

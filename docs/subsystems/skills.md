@@ -116,6 +116,8 @@ interface SkillSummary {
   readonly description: string
   /** Optional extra routing guidance. */
   readonly whenToUse?: string
+  /** Original file permissions while a local restriction is active. */
+  readonly sourceInvocation?: SkillInvocationPolicy
   /** Resolved model and user invocation controls. */
   readonly invocation: SkillInvocationPolicy
   /** Discovery source that produced this winning skill. */

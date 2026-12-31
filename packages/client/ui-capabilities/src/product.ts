@@ -1,4 +1,5 @@
 /** Product-owned resources shared by the packager and the host. */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { lstatSync, realpathSync, readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'yaml'
@@ -35,12 +36,12 @@ export interface ProductCatalog {
 }
 
 function object(input: unknown, field: string): Record<string, unknown> {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Expected object for ' + field)
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HarnessError('Expected object for ' + field, 'INVALID_PRODUCT_FIELD')
   return input as Record<string, unknown>
 }
 
 function label(input: unknown, field: string): string {
-  if (typeof input !== 'string' || !input.trim()) throw new Error('Missing ' + field)
+  if (typeof input !== 'string' || !input.trim()) throw new HarnessError('Missing ' + field, 'MISSING_PRODUCT_FIELD')
   return input
 }
 
@@ -57,7 +58,7 @@ export function loadProduct(brand: string): ProductCatalog {
   const root = realpathSync.native(join(brand, 'capabilities'))
   const catalog: ProductCatalog = { roots: [], skills: new Map(), keys: new Map(), servers: [], files: ['capabilities.json'] }
   const index = read(join(root, 'capabilities.json'))
-  if (index.version !== 1 || !Array.isArray(index.packages)) throw new Error('Invalid capabilities.json')
+  if (index.version !== 1 || !Array.isArray(index.packages)) throw new HarnessError('Invalid capabilities.json', 'INVALID_CAPABILITY_INDEX')
   const ids = new Set<string>()
   const names = new Set<string>()
   let endpoints: Record<string, unknown> | undefined
@@ -65,35 +66,35 @@ export function loadProduct(brand: string): ProductCatalog {
   for (const entry of index.packages) {
     const selection = object(entry, 'package')
     const id = label(selection.id, 'package id')
-    if (!grammar.test(id) || ids.has(id) || typeof selection.enabled !== 'boolean') throw new Error('Invalid or duplicate module ' + id)
+    if (!grammar.test(id) || ids.has(id) || typeof selection.enabled !== 'boolean') throw new HarnessError('Invalid or duplicate module ' + id, 'INVALID_PRODUCT_MODULE')
     ids.add(id)
     if (!selection.enabled) continue
     const dir = join(root, id)
-    if (!lstatSync(dir).isDirectory()) throw new Error('Invalid module directory ' + id)
+    if (!lstatSync(dir).isDirectory()) throw new HarnessError('Invalid module directory ' + id, 'INVALID_MODULE_DIRECTORY')
     const manifestPath = join(dir, 'manifest.json')
-    if (!lstatSync(manifestPath).isFile()) throw new Error('Invalid manifest ' + id)
+    if (!lstatSync(manifestPath).isFile()) throw new HarnessError('Invalid manifest ' + id, 'INVALID_MANIFEST')
     const manifest = read(manifestPath)
     const servers = manifest.mcp ?? []
-    if (manifest.id !== id || !Array.isArray(servers) || (!servers.length && !manifest.skills)) throw new Error('Invalid manifest for ' + id)
+    if (manifest.id !== id || !Array.isArray(servers) || (!servers.length && !manifest.skills)) throw new HarnessError('Invalid manifest for ' + id, 'INVALID_MANIFEST')
     const info: ProductModule = { id, name: label(manifest.name, id + ' name'), version: label(manifest.version, id + ' version'), servers: [] }
     catalog.files.push(id + '/manifest.json')
     let skillCount = 0
     if (manifest.skills !== undefined) {
       const settings = object(manifest.skills, id + ' skills')
-      if (settings.directory !== './skills' || settings.autoDiscover !== true) throw new Error('Invalid skills settings for ' + id)
+      if (settings.directory !== './skills' || settings.autoDiscover !== true) throw new HarnessError('Invalid skills settings for ' + id, 'INVALID_SKILL_SETTINGS')
       const skills = join(dir, 'skills')
-      if (!lstatSync(skills).isDirectory()) throw new Error('Invalid skills directory ' + id)
+      if (!lstatSync(skills).isDirectory()) throw new HarnessError('Invalid skills directory ' + id, 'INVALID_SKILL_DIRECTORY')
       catalog.roots.push(skills)
       for (const item of readdirSync(skills, { withFileTypes: true })) {
         const name = item.name
-        if (!item.isDirectory() || !grammar.test(name) || names.has(name)) throw new Error('Invalid or duplicate skill ' + name)
+        if (!item.isDirectory() || !grammar.test(name) || names.has(name)) throw new HarnessError('Invalid or duplicate skill ' + name, 'INVALID_PRODUCT_SKILL')
         names.add(name)
         const folder = join(skills, name)
         const path = join(folder, 'SKILL.md')
-        if (!lstatSync(path).isFile()) throw new Error('Invalid skill file ' + path)
+        if (!lstatSync(path).isFile()) throw new HarnessError('Invalid skill file ' + path, 'INVALID_SKILL_FILE')
         const header = /^---\r?\n([\s\S]+?)\r?\n---(?:\r?\n|$)/.exec(readFileSync(path, 'utf8'))
         const fields = object(parse(header?.[1] ?? ''), path)
-        if (fields.name !== name) throw new Error('Invalid skill ' + path)
+        if (fields.name !== name) throw new HarnessError('Invalid skill ' + path, 'INVALID_SKILL_FRONTMATTER')
         label(fields.description, path + ' description')
         const agent = join(folder, 'agents', 'openai.yaml')
         let title: string | undefined
@@ -112,11 +113,11 @@ export function loadProduct(brand: string): ProductCatalog {
         for (const file of readdirSync(folder, { recursive: true, withFileTypes: true })) {
           const relative = join(file.parentPath, file.name).slice(root.length + 1).replaceAll('\\', '/')
           if (file.isDirectory()) continue
-          if (!file.isFile() || !/\.(md|yaml)$/i.test(file.name) || file.name.startsWith('.')) throw new Error('Unexpected skill resource ' + relative)
+          if (!file.isFile() || !/\.(md|yaml)$/i.test(file.name) || file.name.startsWith('.')) throw new HarnessError('Unexpected skill resource ' + relative, 'INVALID_SKILL_RESOURCE')
           catalog.files.push(relative)
         }
       }
-      if (!skillCount) throw new Error('Empty skills directory ' + id)
+      if (!skillCount) throw new HarnessError('Empty skills directory ' + id, 'EMPTY_SKILL_DIRECTORY')
     }
     for (const raw of servers) {
       const server = object(raw, id + ' MCP')
@@ -129,7 +130,7 @@ export function loadProduct(brand: string): ProductCatalog {
         || server.transport !== 'streamable-http' || server.expandTemplates !== true
         || headers.Authorization !== '${credential:COS_TOKEN}' || Object.keys(headers).length !== 1
         || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash
-        || (server.toolLoading !== 'on-demand' && server.toolLoading !== 'eager')) throw new Error('Invalid or duplicate product MCP ' + serverName)
+        || (server.toolLoading !== 'on-demand' && server.toolLoading !== 'eager')) throw new HarnessError('Invalid or duplicate product MCP ' + serverName, 'INVALID_PRODUCT_MCP')
       info.servers.push(serverName)
       catalog.servers.push({ id: 'product:' + serverName, serverName, url: url.href, transport: server.transport, toolLoading: server.toolLoading, module: info, skillCount })
     }

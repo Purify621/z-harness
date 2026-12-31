@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { copySkillDirectory, deleteSkill, personalCopyName, serializeSkill, updateSkillFile, validateSkillInput, writeSkill, type SkillInput } from './skills.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-caps-skills-'))
-afterAll(() => rmSync(root, { recursive: true, force: true }))
+afterAll(() => { rmSync(root, { recursive: true, force: true }) })
 
 const base: SkillInput = {
   name: 'my-skill',
@@ -116,8 +116,8 @@ it('persists local restrictions across mounts without rewriting the source', () 
   writeFileSync(file, 'original')
   const active = new Set<ReadonlySet<string>>()
   const skills = {
-    list: async () => [],
-    get: async () => undefined,
+    list: () => Promise.resolve([]),
+    get: () => Promise.resolve(undefined),
     registerDisabledFiles(files: ReadonlySet<string>) {
       active.add(files)
       return () => active.delete(files)

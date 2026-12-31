@@ -6,6 +6,7 @@
  * the filesystem. No subprocess: the dsh sidecar must not spawn tar.
  */
 
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { gunzipSync } from 'node:zlib'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -106,13 +107,13 @@ export function extractTarGz(archive: Buffer, target: string, options: ExtractOp
     if (header === null) break
     offset += 512
     const contentEnd = offset + header.size
-    if (contentEnd > tar.length) throw new Error('truncated tar entry')
+    if (contentEnd > tar.length) throw new HarnessError('truncated tar entry', 'TRUNCATED_TAR')
     const content = tar.subarray(offset, contentEnd)
     offset += Math.ceil(header.size / 512) * 512
-    if (header.size > LIMITS.entryBytes) throw new Error('tar entry too large')
+    if (header.size > LIMITS.entryBytes) throw new HarnessError('tar entry too large', 'TAR_ENTRY_TOO_LARGE')
     total += header.size
-    if (total > LIMITS.totalBytes) throw new Error('tar archive too large')
-    if (++written > LIMITS.entries) throw new Error('too many tar entries')
+    if (total > LIMITS.totalBytes) throw new HarnessError('tar archive too large', 'TAR_ARCHIVE_TOO_LARGE')
+    if (++written > LIMITS.entries) throw new HarnessError('too many tar entries', 'TAR_ENTRY_LIMIT')
 
     // Metadata entries carry the name for the entry that follows.
     if (header.type === 'L') {
@@ -142,7 +143,7 @@ export function extractTarGz(archive: Buffer, target: string, options: ExtractOp
     if (header.type !== '0' && header.type !== '\0' && header.type !== '5') continue
 
     const resolved = safeJoin(target, name)
-    if (resolved === null) throw new Error(`unsafe tar entry name: ${name}`)
+    if (resolved === null) throw new HarnessError(`unsafe tar entry name: ${name}`, 'UNSAFE_TAR_PATH')
     if (isDir) {
       mkdirSync(resolved, { recursive: true })
       continue

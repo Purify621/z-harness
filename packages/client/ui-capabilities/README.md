@@ -1,21 +1,72 @@
+---
+description: "Manage skills and MCP servers in 智界 product Settings."
+kind: "package-reference"
+---
+
 # @deepseek-ai/dsh-client-ui-capabilities
 
-智界产品内置的 Skills / MCP 管理页：Host 提供 `/dsh-plugin-capabilities/*` 路由，Client 挂到设置页的 `settings.section`（仅技能 / MCP 两个页签）。MCP 行写入 patch 后，由 Host 的 `hmr.runExclusive()` 调用 `hmr.reconcileProfile()` 在线重组；没有 HMR 或重组要求重启时，页面提示重启后生效。
+English | [中文](README.zh.md)
 
-产品侧由 `ui-brand-zharness` 的 `cordis.product.patch.yml` 插入，并禁用 `ui-plugin-manager`（侧栏「插件」与第三方插件安装入口一并隐藏）。操作反馈使用 Toast，不顶布局。
+## Summary
 
-产品配置启用 `product` 后，管理器读取 [brand/capabilities](../../../brand/capabilities/README.md)，从只读目录挂载业务技能，并注册使用当前登录凭据的 MCP。智变系统技能按模块和技能名记住禁用状态。内置服务器按服务名记住停用状态，同名手动配置优先。内置 MCP 使用更短的重连预算和 8 秒启动超时；失败后页面显示可读原因，单行测试只更新该行。内置技能不提供打开目录，可复制为带 `-personal` 后缀的个人技能后再编辑。副本会改写自身技能名和 `$` 调用引用。技能列表在关联 MCP 未就绪时单独提示服务状态。
+Browse, import, edit, and disable skills in 智界 Settings, and manage MCP servers and connection status. Product capabilities load from read-only resources; copy a skill before editing it personally. The Host recomposes configuration changes, and the page reports when restart is needed.
 
-设置页将随包提供的技能标为「内置」。[企业 PPT 制作](skills/zj-ppt/SKILL.md)附带检查页数、空白页和占位文字的脚本。[数据分析](skills/zj-data-analysis/SKILL.md)附带只读的表格检查脚本。两项技能默认可由用户和模型调用。脚本在任务需要时通过现有工具执行，PPTX 需要 python-pptx，Excel 需要 openpyxl，CSV 只需 Python 标准库。
+## Table of Contents
 
-技能页支持列表和卡片视图、来源与调用状态筛选、页内查看和批量开关。切换工作区时保留原列表直到加载成功，分别记住筛选和滚动位置。技能详情支持复制手动调用指令和预览默认模型目录摘要。使用时机参与 AI 的技能选择，具体可用性取决于会话配置。停用按本机技能文件路径记录在 `$DSH_HOME/dsh-plugin-capabilities/disabled-skills.json`，对共享该注册表的工作区生效。批量操作先验证全部条目，再一次写入。重新启用沿用文件中的调用权限。旧版已写入文件的权限不会被自动改写。
+- [Use this package](#use-this-package)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
 
-技能页在选择「智变系统」后可按业务模块筛选。列表按当前筛选隐藏已经明确的来源前缀。MCP 页汇总已连接、重连中和异常数量，并按状态显示测试连接或重新连接。
+-----
 
-MCP 的粘贴、手动配置和导入在同一页内切换。单个 JSON 配置可格式化，解析并核对后保存。关闭设置或切换设置栏目时可选择保留未保存的草稿。列表显示最近一次读取的运行状态，连接或重连期间自动刷新。测试连接会按正在运行的配置建立独立连接并列出工具，本地命令会另启进程。未启动、已停用或被覆盖的配置不能测试。
+<a id="use-this-package"></a>
+## Use this package
 
-改完源码后执行：
+Manage Skills and MCP in product Settings. The Host serves `/dsh-plugin-capabilities/*` routes; the Client registers two tabs in `settings.section`. After an MCP patch is written, the Host uses `hmr.runExclusive()` and `hmr.reconcileProfile()` to recompose online. If HMR is unavailable or requires restart, the page reports that changes take effect after restart.
+
+The product overlay in `ui-brand-zharness` inserts this package and disables `ui-plugin-manager`, including the sidebar Plugins entry and third-party plugin installation entry. Toast messages provide feedback without shifting layout.
+
+With `product` enabled, the manager reads [brand/capabilities](../../../brand/capabilities/README.md), mounts business skills from read-only directories, and registers MCP using the current login credential. Zhibian skill disable state is keyed by module and skill name; server disable state is keyed by server name and same-name manual configurations take precedence. Built-in MCP uses a shorter reconnect budget and eight-second startup timeout. The page explains failures and updates only the tested row. Built-in skills cannot open their source directory, but users can make a personal `-personal` copy and edit it; the copy rewrites its name and its own `$` invocation references. The skills list shows a separate status when related MCP is unavailable.
+
+Settings labels package-supplied skills as built-in. [Enterprise presentations](skills/zj-ppt/SKILL.md) includes checks for page count, blank pages and placeholder text. [Data analysis](skills/zj-data-analysis/SKILL.md) includes read-only spreadsheet checks. Both allow user and model invocation by default. Scripts run through existing tools when needed: PPTX needs python-pptx, Excel needs openpyxl, and CSV only needs the Python standard library.
+
+The Skills tab supports list and card views, source and invocation filters, detail views, and batch toggles. A workspace switch retains the previous list until loading succeeds, with separate filters and scroll positions. Details offer a manual invocation command and a default model-catalog preview. Usage guidance affects AI skill selection; availability depends on session configuration. Disabled state is recorded by local skill path in `$DSH_HOME/dsh-plugin-capabilities/disabled-skills.json` and affects workspaces sharing the registry. Batch operations validate all items before one write. Re-enabling restores file invocation permissions; older permissions are not automatically rewritten.
+
+When the Zhibian source is selected, the skills page can filter by business module. Lists hide source prefixes already identified by the active filter. The MCP tab counts connected, reconnecting, and failed servers, showing connection tests or retry actions according to state.
+
+Paste, manual configuration, and import modes share the MCP page. Format a single JSON configuration, check it, and save it. Closing or switching Settings can preserve an unsaved draft. The list displays the most recently read runtime status and refreshes during connection or retry. Connection testing opens an independent connection using the effective configuration and lists tools; a local command starts another process. Stopped, disabled, or shadowed configurations cannot be tested.
+
+After a source change, run:
 
 ```sh
 pnpm --filter @deepseek-ai/dsh-client-ui-capabilities run bundle
 ```
+
+<a id="model-experience"></a>
+## Model Experience
+
+### Skill and tool catalogs
+
+#### What the model sees
+
+`ctx.skills` exposes enabled skills; usage guidance affects model selection. Enabled MCP services expose their tools. Settings itself does not submit a chat message.
+
+#### Token effect
+
+Skill instructions and tool descriptions included in later model requests contribute input tokens; browsing Settings does not send a model request.
+
+#### KV Cache effect
+
+Changing available skills or tools may change the catalog content of later requests; it does not rewrite prior conversation records.
+
+## Known Limitations and Deferred Work
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- Built-in product skills cannot be edited directly; connection testing may start another local process, and live service authorization depends on deployment configuration.
+
+<a id="dev-note"></a>
+### Dev Note
+
+None.

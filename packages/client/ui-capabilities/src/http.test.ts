@@ -1,9 +1,9 @@
-import type { IncomingMessage } from 'node:http'
+import type { OriginRequest } from './http.ts'
 import { describe, expect, it } from 'vitest'
 import { desktopForwarded, sameOrigin } from './http.ts'
 
-const request = (headers: Record<string, string | undefined>, address = '127.0.0.1'): IncomingMessage =>
-  ({ headers, socket: { remoteAddress: address } }) as unknown as IncomingMessage
+const request = (headers: Record<string, string | undefined>, address = '127.0.0.1'): OriginRequest =>
+  ({ headers, socket: { remoteAddress: address } })
 
 describe('sameOrigin', () => {
   it('accepts a same-origin browser POST', () => {
@@ -49,6 +49,6 @@ describe('desktopForwarded', () => {
     expect(desktopForwarded(request({ host: '127.0.0.1:19387' }))).toBe(true)
     expect(desktopForwarded(request({ host: '127.0.0.1:19387' }, '::ffff:127.0.0.1'))).toBe(true)
     expect(desktopForwarded(request({ host: '127.0.0.1:19387' }, '::1'))).toBe(true)
-    expect(desktopForwarded({ headers: { host: '127.0.0.1:19387' }, socket: {} } as unknown as IncomingMessage)).toBe(false)
+    expect(desktopForwarded({ headers: { host: '127.0.0.1:19387' }, socket: {} })).toBe(false)
   })
 })

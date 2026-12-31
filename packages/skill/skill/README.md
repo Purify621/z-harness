@@ -9,9 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`catalogDescription` formats skill descriptions and optional usage guidance for the session catalog and its settings preview. A host can suppress invocation of local files through `registerDisabledFiles`. Both summary and definition reads apply each active restriction after provider selection. Removing a restriction restores file permissions without changing the source. Remote directories are excluded.
-
-Use this package to give agents and users one catalog of reusable, task-specific instructions collected from local directories, embedded plugin data, or remote services. It resolves duplicate names predictably, validates entries, tolerates unavailable sources without discarding usable results, and loads the selected skill's full instructions on demand. Mount it when a composition needs skills from multiple or non-filesystem sources; pair it with `dsh-skill-filesystem` for local discovery and `dsh-tool-skill` for model access, because it includes no skill content itself.
+Give agents and users a shared catalog of reusable instructions from local, embedded, or remote providers. Duplicate names resolve predictably and available results survive provider failures. The catalog loads instructions on demand, formats usage guidance, and applies local invocation restrictions without rewriting source files.
 
 ## Table of Contents
 
@@ -26,6 +24,10 @@ Use this package to give agents and users one catalog of reusable, task-specific
 
 <a id="use-this-package"></a>
 ## Use this package
+
+`catalogDescription` formats skill descriptions and optional usage guidance for the session catalog and its settings preview. A host can suppress invocation of local files through `registerDisabledFiles`. Both summary and definition reads apply each active restriction after provider selection. Removing a restriction restores file permissions without changing the source. Remote directories are excluded.
+
+Use this package to give agents and users one catalog of reusable, task-specific instructions collected from local directories, embedded plugin data, or remote services. It resolves duplicate names predictably, validates entries, tolerates unavailable sources without discarding usable results, and loads the selected skill's full instructions on demand. Mount it when a composition needs skills from multiple or non-filesystem sources; pair it with `dsh-skill-filesystem` for local discovery and `dsh-tool-skill` for model access, because it includes no skill content itself.
 
 Mount the plugin to give a composition one skill registry. Skill sources (providers) and consumers (the model-facing catalog and loader, or your own code) all talk to `ctx.skills`; the registry merges everything any provider reports, so one lookup sees skills from every source.
 

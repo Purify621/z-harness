@@ -919,12 +919,12 @@ async function main(): Promise<void> {
     void track('desktop_upgrade_click', {})
     updateJournal?.action('download-requested')
     const state = await updates.download(version, revision)
-    if (state.phase !== 'ready' || quitting) return state
+    if (state.phase !== 'ready' || isQuitting()) return state
     // Only a completed user-driven download opens this prompt; cancelling installation does not reopen it.
     // A confirmation on a hidden window would go unseen, so it waits for the next show; the mandatory
     // flow keeps its own taskbar and Dock attention instead.
     if (!isMandatory()) await windowShown()
-    if (quitting) return state
+    if (isQuitting()) return state
     return updates.install(version, revision)
   }
   const windowShown = (): Promise<void> => new Promise((resolve) => {
@@ -1326,7 +1326,7 @@ async function main(): Promise<void> {
       if (host !== undefined) await host.updateTasks('unlock').catch((unlockError: unknown) => { console.error(unlockError) })
       const failed = updatesForProduct.note({
         phase: 'error', failedOperation: 'install', version,
-        message: error instanceof Error ? error.message : '安装失败',
+        message: error instanceof Error ? error.message : locale.messages.productUpdateInstallFailed,
       })
       await showUpdateFailure(failed)
     }
@@ -1487,10 +1487,8 @@ async function main(): Promise<void> {
   })
 
   const productBrand = activeProductBrand()
-  const applicationIconPath = productBrand !== undefined
-    ? productBrand.logoPath
-    : development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
-      : join(process.resourcesPath, 'icon.png')
+  const applicationIconPath = productBrand?.logoPath
+    ?? (development ? join(app.getAppPath(), 'resources', 'icon-windows.png') : join(process.resourcesPath, 'icon.png'))
   app.setAboutPanelOptions({
     applicationName: productBrand?.displayName ?? 'DeepSeek Harness',
     applicationVersion: app.getVersion(),
@@ -1587,9 +1585,8 @@ async function main(): Promise<void> {
     tray?.relabel()
   }
   refreshApplicationMenu()
-  const trayIconPath = productBrand !== undefined
-    ? productBrand.logoPath
-    : development ? join(app.getAppPath(), 'resources', 'tray-windows.ico') : join(process.resourcesPath, 'tray.ico')
+  const trayIconPath = productBrand?.logoPath
+    ?? (development ? join(app.getAppPath(), 'resources', 'tray-windows.ico') : join(process.resourcesPath, 'tray.ico'))
   const createDesktopTray = (): void => {
     // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
     try {
@@ -1963,15 +1960,16 @@ async function main(): Promise<void> {
     updateSchedule.dispose()
     updateDialog.dispose()
     mandatoryUI?.dispose()
-    void Promise.all([stopOperationReports(), Promise.resolve(mandatoryPolicy?.dispose()).then(() => policyAuth?.dispose()),
+    const cleanups = [stopOperationReports(), Promise.resolve(mandatoryPolicy?.dispose()).then(() => policyAuth?.dispose()),
       backend.close().then(async () => { await operationJournal?.drain(500) }, async (error: unknown) => {
         await operationJournal?.drain(500)
         throw error
       }),
       platformView.dispose(),
-      Promise.resolve(cosPage.dispose()),
-      disposeFileDrag(),
-    ].map(cleanup => cleanup.catch((error: unknown) => { console.error(error) })))
+    ]
+    cosPage.dispose()
+    cleanups.push(disposeFileDrag())
+    void Promise.all(cleanups.map(cleanup => cleanup.catch((error: unknown) => { console.error(error) })))
       .then(() => { app.quit() })
   }
   app.on('before-quit', (event) => {

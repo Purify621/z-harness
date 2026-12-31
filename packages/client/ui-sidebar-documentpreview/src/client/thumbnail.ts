@@ -1,4 +1,5 @@
 /** Render a single small page with the same isolated parsers used by full previews. */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { DocumentBytes } from './index.ts'
 import type { ExcelLimits } from '../types.ts'
 import { excelFormat } from './excel/format.ts'
@@ -19,13 +20,13 @@ export async function thumbnail(file: DocumentBytes, kind: 'sheet' | 'pdf', limi
     const { parseExcel } = await loadExcel()
     const book = await parseExcel(file.data, excelFormat(file.name), limits, signal)
     const sheet = book.sheets.find(s => !s.hide)
-    if (!sheet?.celldata?.length) throw new Error('Empty workbook')
+    if (!sheet?.celldata?.length) throw new HarnessError('Empty workbook', 'DOCUMENT_THUMBNAIL_EMPTY_WORKBOOK')
     const columns = Math.min(sheet.column ?? 4, 4)
     const rows = Math.min(sheet.row ?? 7, 7)
     canvas.width = 540
     canvas.height = 310
     const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('Canvas unavailable')
+    if (!ctx) throw new HarnessError('Canvas unavailable', 'DOCUMENT_THUMBNAIL_CANVAS_UNAVAILABLE')
     const width = canvas.width / columns
     const height = Math.min(60, canvas.height / rows)
     ctx.fillStyle = 'white'

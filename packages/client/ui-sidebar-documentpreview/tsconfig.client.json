@@ -12,6 +12,7 @@
     "src/css-modules.d.ts"
   ],
   "references": [
+    { "path": "../../util/error" },
     {
       "path": "../config"
     },

@@ -219,7 +219,7 @@
   .bar .back { width: 30px; padding: 0; }
   .bar .back > span:last-child, .bar .readOnly { display: none; }
   .bar .start { padding-inline: 9px; }
-  .preview[data-photo=true]:has(.gallery) .photoBody { height: calc(100% - 38px); }
+  .preview[data-photo=true][data-gallery=true] .photoBody { height: calc(100% - 38px); }
   .gallery { inset: auto 0 8px; justify-content: center; }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -461,8 +461,8 @@
   box-shadow: var(--dsw-shadow-lv1);
 }
 .list[data-grid=true] .summary { padding-inline: 2px; }
-.list[data-grid=true] .row:has(.warn) .cover { opacity: 0.63; }
-.list[data-grid=true] .row:has(.warn) .sub { white-space: normal; }
+.list[data-grid=true] .row[data-unavailable=true] .cover { opacity: 0.63; }
+.list[data-grid=true] .row[data-unavailable=true] .sub { white-space: normal; }
 .list[data-grid=true] .summary .warn { display: block; }
 .list[data-grid=true] .summary .sub { white-space: normal; overflow-wrap: anywhere; }
 .list[data-grid=true] .file:focus-visible { outline-offset: -1px; }

@@ -18,8 +18,7 @@ import { spawn } from 'node:child_process'
 import { openSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
-import type { IncomingMessage } from 'node:http'
-import { browserOriginMatches } from './http.ts'
+import { browserOriginMatches, type OriginRequest } from './http.ts'
 
 /** The boot invocation to replay: entry from argv, execArgv preserved. */
 export function dshLaunch(argv: readonly string[] = process.argv, execArgv: readonly string[] = process.execArgv): {
@@ -28,7 +27,7 @@ export function dshLaunch(argv: readonly string[] = process.argv, execArgv: read
   cwd: string | undefined
   viaShell: boolean
 } {
-  const entry = argv[1]
+  const entry = argv.at(1)
   if (entry !== undefined && /[\\/](?:bin\.(?:js|ts)|dsh)$/.test(entry)) {
     // Source launches (`pnpm dsh`) pass a relative entry that the child would
     // resolve against its OWN cwd — absolutize, and keep cwd near the entry
@@ -74,7 +73,7 @@ export function scheduleRestart(launch: ReturnType<typeof dshLaunch>): {
  * the official Desktop shell's forwarded channel (desktopForwarded) —
  * there the shell itself owns restarts, so the route answers accordingly.
  */
-export function trustedRestartRequest(request: IncomingMessage, socketAddress?: string): boolean {
+export function trustedRestartRequest(request: OriginRequest, socketAddress?: string): boolean {
   const address = socketAddress ?? (request.socket.remoteAddress ?? '')
   if (address !== '127.0.0.1' && address !== '::1' && address !== '::ffff:127.0.0.1') return false
   if (request.headers.forwarded !== undefined

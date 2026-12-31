@@ -1,5 +1,6 @@
 /** Reports one finished model call's token counts to the COS usage API. */
 
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -97,13 +98,13 @@ async function sendUsage(report: TokenUsageReport): Promise<void> {
     headers: { Authorization: token, 'content-type': 'application/json' },
     body: JSON.stringify(report),
   })
-  if (!response.ok) throw new Error(`token usage report failed: ${String(response.status)}`)
+  if (!response.ok) throw new HarnessError(`token usage report failed: ${String(response.status)}`, 'COS_USAGE_REPORT_FAILED')
 }
 
 async function readCosOrigin(): Promise<string | undefined> {
   const override = process.env.DSH_COS_ORIGIN
   if (override !== undefined && override !== '') return override.replace(/\/$/, '')
-  const resourcesPath = Reflect.get(process, 'resourcesPath')
+  const resourcesPath: unknown = Reflect.get(process, 'resourcesPath')
   const packaged = typeof resourcesPath === 'string' && resourcesPath !== ''
     ? join(resourcesPath, 'brand', 'services.json')
     : undefined

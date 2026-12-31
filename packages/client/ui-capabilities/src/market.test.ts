@@ -1,9 +1,10 @@
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { describe, expect, it } from 'vitest'
 import { bundledMarketPath, loadMarketIndex, marketIndexUrl } from './market.ts'
 import { readFileSync } from 'node:fs'
 
 const okJson = (body: unknown): typeof fetch =>
-  (async () => ({ ok: true, json: async () => body }) as unknown as Response) as unknown as typeof fetch
+  () => Promise.resolve(Response.json(body))
 
 describe('loadMarketIndex', () => {
   it('prefers a valid remote index', async () => {
@@ -18,7 +19,7 @@ describe('loadMarketIndex', () => {
   })
 
   it('falls back to the bundled snapshot when remote is unreachable or invalid', async () => {
-    const failing = (async () => { throw new Error('offline') }) as unknown as typeof fetch
+    const failing = () => Promise.reject(new HarnessError('offline', 'TEST_OFFLINE'))
     const index = await loadMarketIndex('skills', { fetcher: failing })
     expect(index?.source).toBe('bundled')
     expect(index?.skills?.length).toBeGreaterThan(0)
@@ -59,7 +60,7 @@ describe('loadMarketIndex', () => {
   })
 
   it('bundles skill and tool inventories for the market detail view', async () => {
-    const failing = (async () => { throw new Error('offline') }) as unknown as typeof fetch
+    const failing = () => Promise.reject(new HarnessError('offline', 'TEST_OFFLINE'))
     const skills = await loadMarketIndex('skills', { fetcher: failing })
     expect(skills?.skills?.some(repo => (repo.skills?.length ?? 0) > 0)).toBe(true)
     const mcp = await loadMarketIndex('mcp', { fetcher: failing })

@@ -274,7 +274,7 @@ export function apply(ctx: ClientContext): void {
       const disposeNavigation = ctx.reflect.provide('settingsNavigation', {
         open: (target?: SettingsTarget | string) => {
           if (target === undefined) shellInstance.actions.open()
-          else shellInstance.actions.openSection(typeof target === "string" ? target : target.section)
+          else shellInstance.actions.openSection(typeof target === 'string' ? target : target.section)
         },
       })
       const disposeCommand = ctx.shortcuts.register({

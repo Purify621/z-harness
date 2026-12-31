@@ -482,7 +482,7 @@ describe('pick lands plain text', () => {
     await expect(source.codec?.serialize('/code-review', signal, proj('s1'))).resolves.toBe('/code-review')
     expect(payloads).toHaveLength(1)
     await expect(source.codec?.serialize('/missing', new AbortController().signal, proj('s1')))
-      .rejects.toThrow('reference.unavailable')
+      .rejects.toMatchObject({ code: 'SKILL_REFERENCE_UNAVAILABLE', message: 'reference.unavailable' })
     expect(payloads).toHaveLength(2)
     expect(typeof source.matchSpace).toBe('undefined')
     expect(typeof source.matchEnter).toBe('undefined')
@@ -491,7 +491,7 @@ describe('pick lands plain text', () => {
   it('leaves a catalog failure retryable with a new submission', async () => {
     const { source } = await bench(() => Promise.reject(new Error('offline')))
     await expect(source.codec?.serialize('/deploy', new AbortController().signal, proj('s1')))
-      .rejects.toThrow('reference.checkFailed')
+      .rejects.toMatchObject({ code: 'SKILL_REFERENCE_CHECK_FAILED', message: 'reference.checkFailed', cause: expect.any(Error) })
   })
 })
 

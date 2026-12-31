@@ -479,7 +479,8 @@ describe('boot with user patches', () => {
         const ctx = await boot(NAME, join(dir, 'cordis.yml'), patches)
         try {
           const root = join(home, 'users', user ?? 'signed-out')
-          const effective = (id: string): unknown => [...ctx.loader.entries()].find(entry => entry.options.id === id)?.fiber?.effectiveConfig
+          const effective = (id: string): unknown => [...ctx.loader.entries()]
+            .find(entry => entry.options.id === id)?.fiber?.effectiveConfig
           expect(effective('session-search-sqlite')).toMatchObject({
             indexPath: join(root, 'cache', 'session-search.sqlite'), warmup: false,
           })

@@ -1,3 +1,4 @@
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { describe, expect, it } from 'vitest'
 import type { CapabilitiesHost } from './types.ts'
 import { listWorkspaces, resolveWorkspacePath } from './workspaces.ts'
@@ -10,8 +11,8 @@ function hostWith(registry: unknown): CapabilitiesHost {
     skills: {
       catalogDescription: skill => skill.description,
       registerDisabledFiles: () => () => undefined,
-      list: async () => [],
-      get: async () => undefined,
+      list: () => Promise.resolve([]),
+      get: () => Promise.resolve(undefined),
     },
     get: (name: string) => (name === 'workspaceRegistry' ? registry : undefined),
   }
@@ -23,7 +24,7 @@ describe('listWorkspaces', () => {
     expect(listWorkspaces(hostWith(null)).supported).toBe(false)
     expect(listWorkspaces(hostWith({})).supported).toBe(false)
     expect(listWorkspaces(hostWith({ list: 'nope' })).supported).toBe(false)
-    expect(listWorkspaces(hostWith({ list: () => { throw new Error('boom') } })).supported).toBe(false)
+    expect(listWorkspaces(hostWith({ list: () => { throw new HarnessError('boom', 'TEST_WORKSPACE_FAILURE') } })).supported).toBe(false)
   })
 
   it('maps registry rows, accepting cwd as the path spelling and junk rows', () => {

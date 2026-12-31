@@ -9,7 +9,7 @@ import { removeTree } from './rmtree.ts'
 import { tarEntry } from './tar-fixture.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-caps-repos-'))
-afterAll(() => rmSync(root, { recursive: true, force: true }))
+afterAll(() => { rmSync(root, { recursive: true, force: true }) })
 
 const skill = (name: string): string => `---\nname: ${name}\ndescription: d ${name}\n---\n\nbody\n`
 
@@ -132,17 +132,14 @@ describe('addLocalRepo', () => {
 describe('addGitRepo', () => {
   /** Fake codeload: serves a tarball built from a callback-defined checkout. */
   const fakeFetcher = (build: (checkout: string) => void): typeof fetch => {
-    return (async () => {
+    return () => {
       const staging = join(root, `staging-${Math.random().toString(36).slice(2)}`)
       mkdirSync(join(staging, 'owner-repo-sha'), { recursive: true })
       build(join(staging, 'owner-repo-sha'))
       const archive = tarballOf(staging)
       rmSync(staging, { recursive: true, force: true })
-      return {
-        ok: true,
-        arrayBuffer: async () => archive.buffer.slice(archive.byteOffset, archive.byteOffset + archive.byteLength),
-      } as unknown as Response
-    }) as unknown as typeof fetch
+      return Promise.resolve(new Response(Uint8Array.from(archive)))
+    }
   }
 
   it('downloads, extracts, detects, and persists a collection repo', async () => {
@@ -193,7 +190,7 @@ describe('addGitRepo', () => {
   })
 
   it('propagates download failures', async () => {
-    const failing = (async () => ({ ok: false, status: 404 })) as unknown as typeof fetch
+    const failing = () => Promise.resolve(new Response(null, { status: 404 }))
     await expect(addGitRepo('a/missing', { dshHome: join(root, 'home-git-404'), fetcher: failing })).rejects.toThrow(/HTTP 404/)
   })
 })

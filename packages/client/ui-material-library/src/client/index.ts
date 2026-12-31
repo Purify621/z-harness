@@ -1,4 +1,5 @@
 /** Built-in library panel and draft picker. */
+import { MaterialError } from '../error.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -59,7 +60,7 @@ export function apply(ctx: Context): void {
       if (selected?.has(ref)) continue
       const proof = pending?.get(ref)
       if (proof) void proof.then(async (file) => {
-        if (!file) throw new Error('File grant unavailable')
+        if (!file) throw new MaterialError('File grant unavailable', 'MATERIAL_GRANT_UNAVAILABLE')
         await submit({ op: 'add', session, ...file })
       }).catch((error: unknown) => {
         console.warn('Could not index the submitted file', error)
@@ -91,12 +92,14 @@ export function apply(ctx: Context): void {
           const item = items[files.indexOf(file)]
           if (item) tokens.set(token, item.id)
         }
-        if (!ctx.bail('conversation/append-files', target, files, inserted)) throw new Error('Draft rejected the files')
+        if (!ctx.bail('conversation/append-files', target, files, inserted)) {
+          throw new MaterialError('Draft rejected the files', 'MATERIAL_DRAFT_REJECTED')
+        }
         reuse.set(target, tokens)
       }
       if (session) append(session)
       else if (workspace) await ctx.uiWorkspace.openWorkspace(workspace, append)
-      else throw new Error('No target workspace')
+      else throw new MaterialError('No target workspace', 'MATERIAL_TARGET_UNAVAILABLE')
     },
   }
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({

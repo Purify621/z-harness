@@ -1,3 +1,4 @@
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 /** Native welcome operations using the shared Web authentication and RPC APIs. */
 
@@ -36,9 +37,9 @@ export interface DesktopWelcomeBackend {
 }
 
 /** HTTP failure from the owned Host. `status` is the response status. */
-class WelcomeHttpError extends Error {
+class WelcomeHttpError extends HarnessError {
   constructor(readonly status: number) {
-    super(`desktop welcome: Web request failed (HTTP ${String(status)})`)
+    super(`desktop welcome: Web request failed (HTTP ${String(status)})`, 'DESKTOP_WELCOME_HTTP_FAILED')
     this.name = 'WelcomeHttpError'
   }
 }

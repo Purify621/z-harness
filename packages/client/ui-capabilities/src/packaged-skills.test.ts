@@ -4,11 +4,12 @@
  * dedupes/keys by it), description non-empty, name grammar valid — and carry
  * its license so redistribution stays compliant. */
 
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { packagedSkillsDir } from './index.ts'
+import { packagedSkillsDir } from './skills.ts'
 
 const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/
 
@@ -17,7 +18,7 @@ function readFrontmatter(path: string): { name?: unknown; description?: unknown 
   const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)
   expect(match, `${path} has YAML frontmatter`).toBeDefined()
   const body = match?.[1]
-  if (body === undefined) throw new Error(`Missing frontmatter in ${path}`)
+  if (body === undefined) throw new HarnessError(`Missing frontmatter in ${path}`, 'TEST_FRONTMATTER_MISSING')
   return parse(body) as { name?: unknown; description?: unknown }
 }
 

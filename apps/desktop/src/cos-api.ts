@@ -1,5 +1,6 @@
 /** COS login and the product harness home. Passwords stay in memory for one request. */
 
+import { CosError } from './cos-error.ts'
 import { createHash } from 'node:crypto'
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -78,13 +79,13 @@ export async function readProductServices(): Promise<ProductServices> {
   const checkout = fileURLToPath(new URL('../../../brand/services.json', import.meta.url))
   const path = packaged !== undefined && await exists(packaged) ? packaged : checkout
   const value: unknown = JSON.parse(await readFile(path, 'utf8'))
-  if (typeof value !== 'object' || value === null) throw new Error('brand/services.json must be an object')
+  if (typeof value !== 'object' || value === null) throw new CosError('brand/services.json must be an object', 'COS_CONFIGURATION_INVALID')
   const record = value as Record<string, unknown>
   const cosOrigin = httpOrigin(record.cosOrigin, 'cosOrigin')
   const cosWebOrigin = httpOrigin(record.cosWebOrigin, 'cosWebOrigin')
   const qwenApiKey = record.qwenApiKey
   if (typeof qwenApiKey !== 'string' || qwenApiKey === '') {
-    throw new Error('brand/services.json qwenApiKey must be a non-empty string')
+    throw new CosError('brand/services.json qwenApiKey must be a non-empty string', 'COS_CONFIGURATION_INVALID')
   }
   return { cosOrigin, cosWebOrigin, qwenApiKey }
 }
@@ -97,7 +98,7 @@ export async function readProductServices(): Promise<ProductServices> {
  */
 function httpOrigin(value: unknown, field: string): string {
   if (typeof value !== 'string' || !/^https?:\/\/[^/]+$/u.test(value)) {
-    throw new Error(`brand/services.json ${field} must be an HTTP origin`)
+    throw new CosError(`brand/services.json ${field} must be an HTTP origin`, 'COS_CONFIGURATION_INVALID')
   }
   return value
 }
@@ -113,7 +114,7 @@ export const COS_PAGE_TOKEN_ARGUMENT = '--dsh-cos-token='
  */
 export function cosPageTokenArgument(token: string): string {
   if (token.length === 0 || token.length > 4096 || /[\u0000\r\n]/.test(token)) {
-    throw new Error('COS token cannot be passed to the embedded page')
+    throw new CosError('COS token cannot be passed to the embedded page', 'COS_TOKEN_INVALID')
   }
   return `${COS_PAGE_TOKEN_ARGUMENT}${token}`
 }
@@ -143,8 +144,9 @@ export function cosPageNavigationAllowed(url: string, webOrigin: string): boolea
  */
 export function productUserView(profile: CosProfile, origin: string): ProductUserView {
   const head = profile.headIcon
-  const avatarUrl = head.startsWith('/') ? `${origin}${head}`
-    : head.startsWith('https://') || head.startsWith('http://') ? head : ''
+  let avatarUrl = ''
+  if (head.startsWith('/')) avatarUrl = `${origin}${head}`
+  else if (head.startsWith('https://') || head.startsWith('http://')) avatarUrl = head
   return {
     userName: profile.userName,
     userAccount: profile.userAccount,
@@ -159,7 +161,7 @@ export function productUserView(profile: CosProfile, origin: string): ProductUse
  * @returns the same id when it is a single safe segment.
  */
 export function sessionDirectoryId(userId: string): string {
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(userId)) throw new Error('COS user id cannot name a session directory')
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(userId)) throw new CosError('COS user id cannot name a session directory', 'COS_USER_ID_INVALID')
   return userId
 }
 
@@ -175,11 +177,9 @@ export async function ensureQwenApiKey(home: string, apiKey: string): Promise<vo
   const current = await readOptional(path)
   if (current.includes('QWEN_API_KEY:')) return
   const line = `  QWEN_API_KEY: ${apiKey}\n`
-  const next = current === ''
-    ? `version: 1\nrefs:\n${line}`
-    : current.includes('refs:')
-      ? current.replace(/refs:[^\n]*\r?\n/, match => `${match}${line}`)
-      : `version: 1\nrefs:\n${line}${current}`
+  const next = current.includes('refs:')
+    ? current.replace(/refs:[^\n]*\r?\n/, match => `${match}${line}`)
+    : `version: 1\nrefs:\n${line}${current}`
   await writeFile(path, next, { encoding: 'utf8', mode: 0o600 })
   await chmod(path, 0o600)
 }
@@ -193,7 +193,7 @@ export async function ensureQwenApiKey(home: string, apiKey: string): Promise<vo
  */
 export async function syncCosTokenCredential(home: string, token: string): Promise<void> {
   if (token.length === 0 || /[\u0000\r\n]/.test(token)) {
-    throw new Error('COS token cannot be stored as a credential reference')
+    throw new CosError('COS token cannot be stored as a credential reference', 'COS_TOKEN_INVALID')
   }
   await mkdir(home, { recursive: true })
   const path = join(home, '.credentials.yaml')
@@ -325,7 +325,8 @@ export async function loginCos(origin: string, account: string, password: string
     ? (loginPayload.data as { token?: unknown }).token
     : undefined
   if (!accepted(loginPayload.code) || typeof token !== 'string' || token === '') {
-    throw new Error(typeof loginPayload.msg === 'string' && loginPayload.msg !== '' ? loginPayload.msg : '登录失败')
+    const message = typeof loginPayload.msg === 'string' && loginPayload.msg !== '' ? loginPayload.msg : '登录失败'
+    throw new CosError(message, 'COS_LOGIN_REJECTED')
   }
   const profile = await currentProfile(origin, token, fetchImpl)
   return { ...profile, token }
@@ -356,16 +357,16 @@ async function currentProfile(origin: string, token: string, fetchImpl: typeof f
   })
   const payload = await readAction(response)
   if (!accepted(payload.code)) {
-    throw new Error(typeof payload.msg === 'string' && payload.msg !== '' ? payload.msg : '登录失败')
+    throw new CosError(typeof payload.msg === 'string' && payload.msg !== '' ? payload.msg : '登录失败', 'COS_LOGIN_REJECTED')
   }
   return profileFrom(payload.data)
 }
 
 async function readAction(response: Response): Promise<{ code?: unknown; msg?: unknown; data?: unknown }> {
-  if (!response.ok) throw new Error('登录失败')
+  if (!response.ok) throw new CosError('登录失败', 'COS_LOGIN_FAILED')
   const payload: unknown = await response.json()
-  if (typeof payload !== 'object' || payload === null) throw new Error('登录失败')
-  return payload as { code?: unknown; msg?: unknown; data?: unknown }
+  if (typeof payload !== 'object' || payload === null) throw new CosError('登录失败', 'COS_LOGIN_INVALID_RESPONSE')
+  return payload
 }
 
 /** Inner digest the COS password granter hashes again with the account secret key. */
@@ -379,7 +380,7 @@ function accepted(code: unknown): boolean {
 
 function profileFrom(value: unknown): CosProfile {
   const record = userRecord(value)
-  if (record === undefined) throw new Error('登录成功，但没有读到用户信息')
+  if (record === undefined) throw new CosError('登录成功，但没有读到用户信息', 'COS_PROFILE_UNAVAILABLE')
   return {
     userId: record.userId,
     userAccount: text(record.userAccount),

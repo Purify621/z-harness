@@ -53,10 +53,11 @@ describe('COS login', () => {
   it('logs in and restores a token without keeping the password', async () => {
     const calls: string[] = []
     const fetchImpl: typeof fetch = async (input, init) => {
-      const url = String(input)
+      const request = new Request(input, init)
+      const url = request.url
       calls.push(url)
       if (url.endsWith('/Login')) {
-        const params = new URLSearchParams(String(init?.body))
+        const params = new URLSearchParams(await request.text())
         expect(params.get('grant_type')).toBe('password')
         expect(params.get('account')).toBe('ZZ009')
         expect(params.get('password')).toBe(createHash('md5').update('secret', 'utf8').digest('hex'))
@@ -78,6 +79,21 @@ describe('COS login', () => {
     const restored = await restoreCosSession(origin, session, fetchImpl)
     expect(restored?.departmentName).toBe('智变项目部')
     expect(calls).toHaveLength(3)
+  })
+
+  it('preserves native COS failure messages and machine-readable failure classes', async () => {
+    expect(() => cosPageTokenArgument('line\nbreak')).toThrow(
+      expect.objectContaining({ name: 'CosError', code: 'COS_TOKEN_INVALID', message: 'COS token cannot be passed to the embedded page' }),
+    )
+    expect(() => sessionDirectoryId('../other')).toThrow(
+      expect.objectContaining({ name: 'CosError', code: 'COS_USER_ID_INVALID' }),
+    )
+    const fetchImpl: typeof fetch = async () => jsonResponse({ code: 600, msg: '登录过期' })
+    await expect(loginCos(origin, 'ZZ009', 'secret', fetchImpl))
+      .rejects.toMatchObject({ name: 'CosError', code: 'COS_LOGIN_REJECTED', message: '登录过期' })
+    const malformed: typeof fetch = async () => jsonResponse(null)
+    await expect(loginCos(origin, 'ZZ009', 'secret', malformed))
+      .rejects.toMatchObject({ name: 'CosError', code: 'COS_LOGIN_INVALID_RESPONSE', message: '登录失败' })
   })
 
   it('drops a rejected stored token', async () => {

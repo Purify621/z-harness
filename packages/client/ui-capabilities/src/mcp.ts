@@ -19,9 +19,10 @@
  * directory holding its `cordis.patch.yml`; `listMcpScoped` merges both.
  */
 
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { parseDocument, Document, type YAMLMap, type YAMLSeq } from 'yaml'
+import { parseDocument, Document, isMap, isSeq, type YAMLMap, type YAMLSeq } from 'yaml'
 /** The plugin every managed row instantiates. */
 export const MCP_PLUGIN = '@deepseek-ai/dsh-mcp-client'
 
@@ -89,7 +90,8 @@ export interface McpListResult {
 }
 
 /** Write request for one server row (id empty = create). */
-export type McpInput = Omit<McpRow, 'disabled' | 'command' | 'args' | 'env' | 'cwd' | 'url' | 'headers'> & {
+export type McpInput = Omit<McpRow, 'id' | 'disabled' | 'command' | 'args' | 'env' | 'cwd' | 'url' | 'headers'> & {
+  id?: string
   disabled?: boolean
   command?: string | undefined
   args?: string[] | undefined
@@ -107,14 +109,13 @@ export type McpInput = Omit<McpRow, 'disabled' | 'command' | 'args' | 'env' | 'c
  * say what is actually wrong and which file to fix.
  */
 function assertPatchParses(path: string, doc: Document): void {
-  const first = doc.errors[0]
+  const first = doc.errors.at(0)
   if (first === undefined) return
-  const at = String(first.message).split('\n', 1)[0]
+  const at = first.message.split('\n', 1)[0]
   const total = doc.errors.length > 1 ? `, +${doc.errors.length - 1} more` : ''
-  throw new Error(
+  throw new HarnessError(
     `配置文件 ${path} 存在 YAML 语法错误（${at}${total}），未写入任何内容，请修复该文件后重试`
-    + ` / YAML syntax error in the patch file (${at}${total}); nothing was written — fix it and retry`,
-  )
+    + ` / YAML syntax error in the patch file (${at}${total}); nothing was written — fix it and retry`, 'INVALID_MCP_PATCH')
 }
 
 /** Load one layer's patch (`<dirPath>/cordis.patch.yml`) as a YAML document; `[]` for a missing file. */
@@ -136,16 +137,27 @@ function savePatch(dirPath: string, doc: Document): void {
 }
 
 /** Wrap a plain value into a YAML node (yaml v2 exposes no standalone createNode). */
-function toNode<T>(value: unknown): T {
-  return new Document(value as never).contents as T
+function mapNode(value: unknown): YAMLMap {
+  const node = new Document(value).contents
+  if (!isMap(node)) throw new HarnessError('expected YAML map', 'INVALID_YAML_MAP')
+  return node
+}
+
+/** Scalar identifiers and error codes must not stringify arbitrary objects. */
+function scalarString(value: unknown): string {
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint'
+    ? String(value)
+    : ''
 }
 
 /** The patch row sequence; an empty file's null root becomes an empty seq. */
 function rowSeq(doc: Document): YAMLSeq<YAMLMap> {
   if (doc.contents === null) {
-    doc.contents = toNode<YAMLSeq<YAMLMap>>([])
+    const empty = new Document([]).contents
+    if (!isSeq(empty)) throw new HarnessError('expected YAML sequence', 'INVALID_YAML_SEQUENCE')
     // An empty seq defaults to flow style (`[]`); the file must stay block.
-    ;(doc.contents as YAMLSeq).flow = false
+    empty.flow = false
+    doc.contents = empty
   }
   return doc.contents as YAMLSeq<YAMLMap>
 }
@@ -164,7 +176,7 @@ function insertListOf(item: YAMLMap): YAMLSeq<YAMLMap> | undefined {
 /** Every managed row: legacy bare entries (no list) and insert-list rows. */
 function mcpRowItems(doc: Document): { node: YAMLMap; list?: YAMLSeq<YAMLMap> }[] {
   const found: { node: YAMLMap; list?: YAMLSeq<YAMLMap> }[] = []
-  for (const item of rowSeq(doc).items ?? []) {
+  for (const item of rowSeq(doc).items) {
     if (item.get('name') === MCP_PLUGIN) found.push({ node: item })
     const list = insertListOf(item)
     if (list === undefined) continue
@@ -178,13 +190,12 @@ function mcpRowItems(doc: Document): { node: YAMLMap; list?: YAMLSeq<YAMLMap> }[
 /** Map one row node to its browser-facing shape. */
 function rowToMcp(doc: Document, item: YAMLMap): McpRow {
   // config is a YAMLMap node — materialize it before property access.
-  const configNode = item.get('config') as unknown
-  const plain = (typeof configNode === 'object' && configNode !== null && typeof (configNode as { toJS?: unknown }).toJS === 'function'
-    ? (configNode as { toJS(document: Document): unknown }).toJS(doc)
-    : {}) as Record<string, unknown>
+  const configNode = item.get('config')
+  const configValue: unknown = isMap(configNode) ? configNode.toJS(doc) : {}
+  const plain = typeof configValue === 'object' && configValue !== null ? configValue as Record<string, unknown> : {}
   return {
-    id: String(item.get('id') ?? ''),
-    serverName: String(plain.serverName ?? ''),
+    id: scalarString(item.get('id')),
+    serverName: scalarString(plain.serverName),
     transport: plain.transport === 'streamable-http' ? 'streamable-http' : 'stdio',
     disabled: item.get('disabled') === true,
     ...(typeof plain.command === 'string' && plain.command !== '' ? { command: plain.command } : {}),
@@ -211,13 +222,13 @@ function managedInsert(doc: Document): YAMLSeq<YAMLMap> {
   const seq = rowSeq(doc)
   const bare: YAMLMap[] = []
   let target: YAMLSeq<YAMLMap> | undefined
-  for (const item of seq.items ?? []) {
+  for (const item of seq.items) {
     if (item.get('name') === MCP_PLUGIN) bare.push(item)
     const list = insertListOf(item)
     if (list !== undefined && list.items.some(row => row.get('name') === MCP_PLUGIN)) target ??= list
   }
   if (target === undefined) {
-    const entry = toNode<YAMLMap>({ insert: [] })
+    const entry = mapNode({ insert: [] })
     seq.add(entry)
     target = entry.get('insert') as YAMLSeq<YAMLMap>
     target.flow = false
@@ -232,11 +243,11 @@ function managedInsert(doc: Document): YAMLSeq<YAMLMap> {
 /** Every id in use: top-level patch entries and rows inside insert lists. */
 function takenIds(doc: Document): Set<string> {
   const taken = new Set<string>()
-  for (const item of rowSeq(doc).items ?? []) {
-    const id = String(item.get('id') ?? '')
+  for (const item of rowSeq(doc).items) {
+    const id = scalarString(item.get('id'))
     if (id !== '') taken.add(id)
     for (const row of insertListOf(item)?.items ?? []) {
-      const rowId = String(row.get('id') ?? '')
+      const rowId = scalarString(row.get('id'))
       if (rowId !== '') taken.add(rowId)
     }
   }
@@ -314,7 +325,7 @@ export function upsertMcp(dirPath: string, input: McpInput): string {
   const list = managedInsert(doc)
 
   const existing = inputId !== ''
-    ? mcpRowItems(doc).find(({ node }) => String(node.get('id') ?? '') === inputId)
+    ? mcpRowItems(doc).find(({ node }) => scalarString(node.get('id')) === inputId)
     : undefined
 
   let id = inputId !== '' ? inputId : `mcp-${input.serverName}`
@@ -325,23 +336,17 @@ export function upsertMcp(dirPath: string, input: McpInput): string {
   }
 
   const expandTemplates = hasCredentialTemplates(input)
-  const config: Record<string, unknown> = input.transport === 'stdio'
-    ? {
-      serverName: input.serverName,
-      transport: input.transport,
-      command: input.command,
-      ...(input.args !== undefined && input.args.length > 0 ? { args: input.args } : {}),
-      ...(input.env !== undefined && Object.keys(input.env).length > 0 ? { env: input.env } : {}),
-      ...(input.cwd !== undefined && input.cwd !== '' ? { cwd: input.cwd } : {}),
-      ...(expandTemplates ? { expandTemplates: true } : {}),
-    }
-    : {
-      serverName: input.serverName,
-      transport: input.transport,
-      url: input.url,
-      ...(input.headers !== undefined && Object.keys(input.headers).length > 0 ? { headers: input.headers } : {}),
-      ...(expandTemplates ? { expandTemplates: true } : {}),
-    }
+  const config: Record<string, unknown> = { serverName: input.serverName, transport: input.transport }
+  if (input.transport === 'stdio') {
+    config.command = input.command
+    if (input.args !== undefined && input.args.length > 0) config.args = input.args
+    if (input.env !== undefined && Object.keys(input.env).length > 0) config.env = input.env
+    if (input.cwd !== undefined && input.cwd !== '') config.cwd = input.cwd
+  } else {
+    config.url = input.url
+    if (input.headers !== undefined && Object.keys(input.headers).length > 0) config.headers = input.headers
+  }
+  if (expandTemplates) config.expandTemplates = true
   const row: Record<string, unknown> = {
     id,
     name: MCP_PLUGIN,
@@ -350,7 +355,7 @@ export function upsertMcp(dirPath: string, input: McpInput): string {
   }
   if (input.disabled === true) row.disabled = true
 
-  const node = toNode<YAMLMap>(row)
+  const node = mapNode(row)
   if (existing === undefined) {
     list.add(node)
   } else if (existing.list !== undefined) {
@@ -368,7 +373,7 @@ export function upsertMcp(dirPath: string, input: McpInput): string {
 export function setMcpDisabled(dirPath: string, id: string, disabled: boolean): boolean {
   const doc = loadPatch(dirPath)
   managedInsert(doc)
-  const hit = mcpRowItems(doc).find(({ node }) => String(node.get('id') ?? '') === id)
+  const hit = mcpRowItems(doc).find(({ node }) => scalarString(node.get('id')) === id)
   if (hit === undefined) return false
   if (disabled) hit.node.set('disabled', true)
   else hit.node.delete('disabled')
@@ -380,14 +385,14 @@ export function setMcpDisabled(dirPath: string, id: string, disabled: boolean): 
 export function removeMcp(dirPath: string, id: string): boolean {
   const doc = loadPatch(dirPath)
   managedInsert(doc)
-  const hit = mcpRowItems(doc).find(({ node }) => String(node.get('id') ?? '') === id)
+  const hit = mcpRowItems(doc).find(({ node }) => scalarString(node.get('id')) === id)
   if (hit === undefined || hit.list === undefined) return false
   hit.list.items.splice(hit.list.items.indexOf(hit.node), 1)
 
   // An insert entry left with no rows is dead weight; drop it when the
   // insert list is all it holds.
   const seq = rowSeq(doc)
-  const owner = (seq.items ?? []).find(item => insertListOf(item) === hit.list)
+  const owner = (seq.items).find(item => insertListOf(item) === hit.list)
   if (owner !== undefined && hit.list.items.length === 0 && owner.items.length === 1) {
     seq.items.splice(seq.items.indexOf(owner), 1)
   }
@@ -399,23 +404,17 @@ export function removeMcp(dirPath: string, id: string): boolean {
 /** Rebuild a create request from an existing row (id emptied; identity fields
  *  carried over) — used to copy a row into the other patch layer. */
 export function mcpRowToInput(row: McpRow): McpInput {
-  return {
-    id: '',
-    serverName: row.serverName,
-    transport: row.transport,
-    disabled: row.disabled,
-    ...(row.transport === 'stdio'
-      ? {
-        command: row.command,
-        ...(row.args !== undefined ? { args: row.args } : {}),
-        ...(row.env !== undefined ? { env: row.env } : {}),
-        ...(row.cwd !== undefined ? { cwd: row.cwd } : {}),
-      }
-      : {
-        url: row.url,
-        ...(row.headers !== undefined ? { headers: row.headers } : {}),
-      }),
+  const input: McpInput = { id: '', serverName: row.serverName, transport: row.transport, disabled: row.disabled }
+  if (row.transport === 'stdio') {
+    input.command = row.command
+    if (row.args !== undefined) input.args = row.args
+    if (row.env !== undefined) input.env = row.env
+    if (row.cwd !== undefined) input.cwd = row.cwd
+  } else {
+    input.url = row.url
+    if (row.headers !== undefined) input.headers = row.headers
   }
+  return input
 }
 
 /**
@@ -473,6 +472,6 @@ export async function checkMcpRow(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     const cause = (error as { cause?: { code?: unknown } }).cause?.code
-    return { ok: false, detail: cause !== undefined ? String(cause) : message }
+    return { ok: false, detail: scalarString(cause) || message }
   }
 }

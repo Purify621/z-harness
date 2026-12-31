@@ -70,7 +70,7 @@ const publicNativePackages = new Set([
 /** Public source home recorded in maintained package manifests. */
 const publishedRepositoryUrl = 'git+https://github.com/deepseek-ai/deepseek-harness.git'
 // The branded, product-only packages are maintained in the fork, not upstream.
-// Restrict this provenance policy to their exact directory and package identities.
+// Restrict this repository URL policy to their exact directory and package identities.
 const productRepositoryUrl = 'git+https://github.com/Purify621/z-harness.git'
 const productRepositoryPackages: Readonly<Record<string, string>> = {
   'packages/client/ui-brand-zharness': '@deepseek-ai/dsh-client-ui-brand-zharness',

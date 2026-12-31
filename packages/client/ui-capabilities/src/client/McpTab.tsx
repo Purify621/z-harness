@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import { Button, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Choice } from './Choice.tsx'
 import { FeedbackToast, useFeedback } from './FeedbackToast.tsx'
 import { IconApi, IconRefresh } from './icons.ts'
@@ -95,12 +95,14 @@ export function importGroups(items: ImportItem[]): Array<{
   label: string
   items: Array<{ item: ImportItem; index: number }>
 }> {
-  const label = (agent: string) =>
-    agent === 'claude-code' ? 'Claude Code'
-      : agent === 'codex' ? 'Codex'
-        : agent === 'cursor' ? 'Cursor'
-          : agent === 'gemini' ? 'Gemini CLI'
-            : agent
+  // Canonical agent brand names are identical in every locale.
+  const agentNames = new Map([
+    ['claude-code', 'Claude Code'],
+    ['codex', 'Codex'],
+    ['cursor', 'Cursor'],
+    ['gemini', 'Gemini CLI'],
+  ])
+  const label = (agent: string) => agentNames.get(agent) ?? agent
   const order = ['claude-code', 'codex', 'cursor', 'gemini']
   const agents = [...new Set(items.map(item => item.server.agent))]
     .sort((a, b) => {
@@ -198,17 +200,10 @@ export function mcpRowYaml(input: {
  * @returns A single pasteable server with a placeholder path or URL.
  */
 export function mcpJsonExample(transport: 'stdio' | 'streamable-http'): string {
-  return transport === 'stdio'
-    ? `{
-  "name": "local-tools",
-  "command": "node",
-  "args": ["D:/MCP/server.js"]
-}`
-    : `{
-  "name": "remote-tools",
-  "type": "http",
-  "url": "https://example.com/mcp"
-}`
+  const example = transport === 'stdio'
+    ? { name: 'local-tools', command: 'node', args: ['D:/MCP/server.js'] }
+    : { name: 'remote-tools', type: 'http', url: 'https://example.com/mcp' }
+  return JSON.stringify(example, null, 2)
 }
 
 /** Fields parsed out of a pasted MCP JSON config (any common shape). */
@@ -237,7 +232,7 @@ export function parseMcpJson(text: string): ParsedMcpJson | { error: string } {
   const wrapped = record.mcpServers ?? record.mcp_servers ?? record.servers
   if (typeof wrapped === 'object' && wrapped !== null && !Array.isArray(wrapped)) {
     if (Object.keys(wrapped).length > 1) return { error: 'singleServer' }
-    const first = Object.entries(wrapped as Record<string, unknown>)[0]
+    const first = Object.entries(wrapped as Record<string, unknown>).at(0)
     if (first === undefined) return { error: 'mcpServers object is empty' }
     nameFromWrapper = first[0]
     if (typeof first[1] !== 'object' || first[1] === null) return { error: 'server entry is not an object' }
@@ -256,11 +251,11 @@ export function parseMcpJson(text: string): ParsedMcpJson | { error: string } {
     : undefined
   const command = typeof record.command === 'string' ? record.command : undefined
   const url = typeof record.url === 'string' ? record.url : undefined
-  const declared = typeof record.type === 'string' ? record.type : typeof record.transport === 'string' ? record.transport : undefined
+  let declared = typeof record.transport === 'string' ? record.transport : undefined
+  if (typeof record.type === 'string') declared = record.type
   const httpDeclared = declared === 'http' || declared === 'streamable-http' || declared === 'sse'
-  const transport: 'stdio' | 'streamable-http' = command !== undefined && !httpDeclared
-    ? 'stdio'
-    : url !== undefined ? 'streamable-http' : httpDeclared ? 'streamable-http' : 'stdio'
+  let transport: 'stdio' | 'streamable-http' = 'stdio'
+  if (!(command !== undefined && !httpDeclared) && (url !== undefined || httpDeclared)) transport = 'streamable-http'
   if (transport === 'stdio' && command === undefined) return { error: 'stdio config needs a "command" field' }
   if (transport === 'streamable-http' && url === undefined) return { error: 'http config needs a "url" field' }
   const serverName = nameFromWrapper
@@ -320,11 +315,15 @@ function McpServerCard(props: {
   const errorText = runtime?.lastError
   const wait = retryWaitSeconds(runtime?.nextRetryAtMs, now)
   const title = row.product ? (row.module?.name ?? row.serverName) : row.serverName
-  const statusLabel = state === 'reconnecting' && runtime?.attempt !== undefined && runtime.maxAttempts !== undefined
-    ? t('reconnectProgress').replace('{attempt}', String(runtime.attempt)).replace('{max}', String(runtime.maxAttempts))
-    : t('runtime-' + state) + (runtime?.toolCount !== undefined ? ' · ' + runtime.toolCount + ' ' + t('tools') : '')
+  let statusLabel = t('runtime-' + state)
+  if (state === 'reconnecting' && runtime?.attempt !== undefined && runtime.maxAttempts !== undefined) {
+    statusLabel = t('reconnectProgress').replace('{attempt}', String(runtime.attempt)).replace('{max}', String(runtime.maxAttempts))
+  } else if (runtime?.toolCount !== undefined) {
+    statusLabel += ` · ${runtime.toolCount} ${t('tools')}`
+  }
   const address = row.product ? `${row.serverName} · ${hostOf(row.url)}` : addressOf(row)
-  const source = row.product ? t('sourceProduct') : row.scope === 'global' ? t('scopeGlobal') : t('scopeProfile')
+  let source = t(row.scope === 'global' ? 'scopeGlobal' : 'scopeProfile')
+  if (row.product) source = t('sourceProduct')
   return (
     <li className="dpc-card dpc-mcp">
       <strong className="dpc-cardTitle dpc-mcpName" title={title}>{title}</strong>
@@ -440,8 +439,9 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
       const body = await injected.applyImport(items, importScope)
       const failed = body.results.filter(item => !item.ok)
       const applied = body.applied === true
+      const outcome = t(applied ? 'appliedLive' : 'restartNeeded')
       show(failed.length === 0, failed.length === 0
-        ? (applied ? t('appliedLive') : t('restartNeeded'))
+        ? outcome
         : `${t('failed')}: ${failed.map(item => `${item.name} (${item.error})`).join(', ')}`)
       setEditor(null)
       setImportItems(null)
@@ -470,7 +470,7 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
           show(false, `${t('globalLayerError')}: ${body.globalError}`)
         }
       },
-      (error: Error) => { if (current) { setServers(old => old ?? []); show(false, `${t('failed')}: ${String(error.message ?? error)}`) } },
+      (error: unknown) => { if (current) { setServers(old => old ?? []); show(false, `${t('failed')}: ${error instanceof Error ? error.message : String(error)}`) } },
     )
     return () => { current = false }
   }, [injected, reload, t, show])
@@ -482,14 +482,14 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
         || state === 'waiting-credentials' || state === 'waiting-authorization'
         || (row.product === true && state === 'failed')
     })) return
-    const timer = window.setTimeout(() => setReload(value => value + 1), 2500)
-    return () => window.clearTimeout(timer)
+    const timer = window.setTimeout(() => { setReload(value => value + 1) }, 2500)
+    return () => { window.clearTimeout(timer) }
   }, [servers])
 
   useEffect(() => {
     if (!servers?.some(row => row.runtime?.state === 'reconnecting')) return
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
+    const timer = window.setInterval(() => { setNow(Date.now()) }, 1000)
+    return () => { window.clearInterval(timer) }
   }, [servers])
 
   const openCreate = useCallback((): void => {
@@ -533,7 +533,7 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
       let location = ''
       if (position) {
         const lines = pasteJson.slice(0, Number(position[1])).split('\n')
-        location = ' · ' + t('line') + ' ' + lines.length + ' · ' + t('column') + ' ' + ((lines.at(-1)?.length ?? 0) + 1)
+        location = ` · ${t('line')} ${lines.length} · ${t('column')} ${(lines.at(-1)?.length ?? 0) + 1}`
       }
       setPasteError(t('badJson') + location)
       return undefined
@@ -765,17 +765,15 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
     confirmation?.proceed()
   }, [confirmation])
 
+  let restartHint: string | false = t(injected.desktop ? 'restartDesktopHint' : 'restartOtherHint')
+  if (restarting) restartHint = !injected.desktop && t('restartPortHint')
   const restartBanner = (
     <div className="dpc-banner" data-kind="info" role="status">
       <StateDot state="ongoing" size={10} />
       <div className="dpc-bannerBody">
         <span>{restarting ? t('restarting') : t('restartNeeded')}</span>
         <span className="dpc-bannerHint">
-          {restarting
-            ? (!injected.desktop && t('restartPortHint'))
-            : injected.desktop
-              ? t('restartDesktopHint')
-              : t('restartOtherHint')}
+          {restartHint}
         </span>
       </div>
     </div>
@@ -817,7 +815,7 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
               {waitingServers > 0 && <>{' · '}{t('waitingCount')} {waitingServers}</>}
             </span>}
             <span className="dpc-spacer" />
-            <button type="button" className="dpc-refresh" aria-label={t('refresh')} title={t('refresh')} disabled={busy} onClick={() => setReload(value => value + 1)}>
+            <button type="button" className="dpc-refresh" aria-label={t('refresh')} title={t('refresh')} disabled={busy} onClick={() => { setReload(value => value + 1) }}>
               <IconRefresh size={14} aria-hidden="true" />
             </button>
           </div>
@@ -878,7 +876,7 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
                 onChange={changeScope} />
               <span className="dpc-formatHint">{t('scopeHint')}</span>
             </div>
-            {importOpen ? <>
+            {importOpen && <>
               <p className="dpc-intro">{t('importIntro')}</p>
               {importItems === null && <p className="dpc-empty">{t('loading')}</p>}
               {importItems !== null && importItems.length === 0 && <p className="dpc-empty">{t('importEmpty')}</p>}
@@ -945,7 +943,8 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
                   })}
                 </div>
               )}
-            </> : pasting ? <>
+            </>}
+            {!importOpen && pasting && <>
               <div className="dpc-cardRow">
                 <label htmlFor="dpc-json">{t('formatPaste')}</label>
                 <span className="dpc-spacer" />
@@ -960,7 +959,7 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
                   <div className="dpc-segments">
                     {(['stdio', 'streamable-http'] as const).map(kind =>
                       <button key={kind} type="button" className="dpc-segment" data-active={example === kind}
-                        aria-pressed={example === kind} onClick={() => setExample(kind)}>{t(kind === 'stdio' ? 'localExample' : 'httpExample')}</button>)}
+                        aria-pressed={example === kind} onClick={() => { setExample(kind) }}>{t(kind === 'stdio' ? 'localExample' : 'httpExample')}</button>)}
                   </div>
                   <span className="dpc-spacer" />
                   <Button variant="outline" size="sm" onClick={insertExample}>{t('insertExample')}</Button>
@@ -968,14 +967,15 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
                 <pre className="dpc-code">{mcpJsonExample(example)}</pre>
                 <p className="dpc-formatHint">{t('exampleHint')}</p>
               </div>
-            </> : <>
+            </>}
+            {!importOpen && !pasting && <>
               <label className="dpc-label">
                 <span>{t('serverName')}</span>
                 <input
                   className="dpc-input"
                   value={editor.serverName}
                   disabled={editor.id !== ''}
-                  onChange={event => setEditor({ ...editor, serverName: event.target.value })}
+                  onChange={(event) => { setEditor({ ...editor, serverName: event.target.value }) }}
                 />
               </label>
               <div className="dpc-label">
@@ -988,28 +988,28 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
                 <>
                   <label className="dpc-label">
                     <span>{t('command')}</span>
-                    <input className="dpc-input" value={editor.command} onChange={event => setEditor({ ...editor, command: event.target.value })} />
+                    <input className="dpc-input" value={editor.command} onChange={(event) => { setEditor({ ...editor, command: event.target.value }) }} />
                   </label>
                   <label className="dpc-label">
                     <span>{t('args')}</span>
-                    <textarea className="dpc-textarea" data-short="true" value={editor.args} onChange={event => setEditor({ ...editor, args: event.target.value })} />
+                    <textarea className="dpc-textarea" data-short="true" value={editor.args} onChange={(event) => { setEditor({ ...editor, args: event.target.value }) }} />
                   </label>
                   <details className="dpc-format" open={Boolean(editor.env)}><summary>{t('advanced')}</summary>
                     <label className="dpc-label">
                       <span>{t('envPairs')}</span>
-                      <textarea className="dpc-textarea" data-short="true" value={editor.env} onChange={event => setEditor({ ...editor, env: event.target.value })} />
+                      <textarea className="dpc-textarea" data-short="true" value={editor.env} onChange={(event) => { setEditor({ ...editor, env: event.target.value }) }} />
                     </label></details>
                 </>
               ) : (
                 <>
                   <label className="dpc-label">
                     <span>{t('url')}</span>
-                    <input className="dpc-input" value={editor.url} onChange={event => setEditor({ ...editor, url: event.target.value })} />
+                    <input className="dpc-input" value={editor.url} onChange={(event) => { setEditor({ ...editor, url: event.target.value }) }} />
                   </label>
                   <details className="dpc-format" open={Boolean(editor.headers)}><summary>{t('advanced')}</summary>
                     <label className="dpc-label">
                       <span>{t('headersPairs')}</span>
-                      <textarea className="dpc-textarea" data-short="true" value={editor.headers} onChange={event => setEditor({ ...editor, headers: event.target.value })} />
+                      <textarea className="dpc-textarea" data-short="true" value={editor.headers} onChange={(event) => { setEditor({ ...editor, headers: event.target.value }) }} />
                     </label></details>
                 </>
               )}

@@ -1,6 +1,6 @@
 /** Settings selectors use the shell menu for keyboard navigation and placement. */
 import { useCallback, useState, type ReactElement } from 'react'
-import { IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /**
  * Render one selection with optional counts in the popup.

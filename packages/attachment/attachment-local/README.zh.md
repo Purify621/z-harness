@@ -115,7 +115,7 @@ kind: "package-reference"
 <a id="further-exploration"></a>
 ## 进一步探索
 
-`importLocalAttachment` 仅按调用方已授权的单个历史引用复制文件或规范化图片。迁移校验内容摘要，不覆盖已有私有对象，也不删除旧目录。
+`@deepseek-ai/dsh-attachment-local/migration` 的 `importLocalAttachment` 仅按调用方已授权的单个历史引用复制文件或规范化图片。迁移校验内容摘要，不覆盖已有私有对象，也不删除旧目录。
 
 完整的服务约定与载荷类型请看子系统参考；这份存储所支撑的能力请看 seam 包。
 

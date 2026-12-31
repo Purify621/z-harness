@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { AGENT_SKILL_SOURCES, agentSkillMountRoots, agentSkillRoots, agentSkillSourcePath, agentSourceOf, expandAgentRoots } from './agents.ts'
 
 const home = mkdtempSync(join(tmpdir(), 'dsh-caps-roots-'))
-afterAll(() => rmSync(home, { recursive: true, force: true }))
+afterAll(() => { rmSync(home, { recursive: true, force: true }) })
 
 describe('AGENT_SKILL_SOURCES catalog', () => {
   it('has unique keys and well-formed segments', () => {
@@ -95,7 +95,7 @@ describe('expandAgentRoots', () => {
 describe('agentSkillMountRoots', () => {
   it('mounts existing roots plus parents of nested skills, nothing else', () => {
     const scoped = mkdtempSync(join(tmpdir(), 'dsh-caps-mount-'))
-    afterAll(() => rmSync(scoped, { recursive: true, force: true }))
+    afterAll(() => { rmSync(scoped, { recursive: true, force: true }) })
     mkdirSync(join(scoped, '.gemini', 'skills', 'marketplace', 'eta'), { recursive: true })
     writeFileSync(join(scoped, '.gemini', 'skills', 'marketplace', 'eta', 'SKILL.md'), '---\nname: eta\n---\nbody')
     const roots = agentSkillMountRoots(scoped)

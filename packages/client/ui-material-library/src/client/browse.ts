@@ -1,14 +1,20 @@
 /** Virtual rows and background reference checks share the visible key range. */
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { observeElementRect, useVirtualizer, type ReactVirtualizer } from '@tanstack/react-virtual'
-import { defineStore } from '@deepseek-ai/dsh-client-store'
+import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
 import { checkBatch, type Library, type MaterialId, type FileStatus } from '../protocol.ts'
 import { inspectBatch } from './requests.ts'
 
-/** @returns the last layout for this client while the account catalogue reloads. */
-export function createLibraryViewStore() {
+type LibraryViewState = { view?: Library['view'] }
+type LibraryViewActions = { remember(draft: LibraryViewState, view: Library['view']): void }
+
+/**
+ * Create the client-local layout preference store.
+ * @returns the last layout for this client while the account catalogue reloads.
+ */
+export function createLibraryViewStore(): EngineStoreHandle<LibraryViewState, LibraryViewActions> {
   return defineStore({
-    init: (): { view?: Library['view'] } => ({}),
+    init: (): LibraryViewState => ({}),
     actions: {
       remember: (draft, view: Library['view']) => { draft.view = view },
     },

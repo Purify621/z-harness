@@ -120,7 +120,7 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   // MCP connections share the profile's server-name reservations and server registration.
   '@deepseek-ai/dsh-mcp-client': ['apply', 'Config', 'inject', 'name'],
   // Migration must use the installed attachment provider's on-disk layout and image normalization.
-  '@deepseek-ai/dsh-attachment-local': ['importLocalAttachment'],
+  '@deepseek-ai/dsh-attachment-local/migration': ['importLocalAttachment'],
   // Task declarations and selection use the profile's installed auxiliary service.
   '@deepseek-ai/dsh-auxiliary-model': ['AuxiliaryModel'],
   // File queries and launches use the Host's installed desktop integration.

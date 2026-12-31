@@ -76,8 +76,9 @@ export function scanClaudeMcp(home: string = homedir()): ImportedServer[] {
       if (typeof parsed.mcpServers === 'object' && parsed.mcpServers !== null) {
         Object.assign(merged, parsed.mcpServers)
       }
-    } catch {
+    } catch (error) {
       // Broken or partial config: skip the file, keep earlier merges.
+      void error
     }
   }
   const out: ImportedServer[] = []
@@ -150,7 +151,7 @@ export function scanCodexMcp(home: string = homedir()): ImportedServer[] {
   if (!existsSync(file)) return []
   let root: Record<string, unknown>
   try {
-    root = parseToml(readFileSync(file, 'utf8')) as Record<string, unknown>
+    root = parseToml(readFileSync(file, 'utf8'))
   } catch {
     return []
   }

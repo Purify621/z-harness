@@ -1,4 +1,5 @@
 /** Product distribution and user preference checks, without network or live credentials. */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, cpSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -67,13 +68,13 @@ it('allows independent skills and MCP modules, skips excluded packages and rejec
   const root = join(dir, 'capabilities')
   mkdirSync(join(root, 'docs/skills/demo'), { recursive: true })
   mkdirSync(join(root, 'cos-cost'))
-  const write = (path: string, data: object) => writeFileSync(join(root, path), JSON.stringify(data))
+  const write = (path: string, data: object) => { writeFileSync(join(root, path), JSON.stringify(data)) }
   write('capabilities.json', { version: 1, packages: [
     { id: 'docs', enabled: true }, { id: 'cos-cost', enabled: true }, { id: 'excluded', enabled: false },
   ] })
   write('docs/manifest.json', { id: 'docs', name: 'Docs', version: '1', skills: { directory: './skills', autoDiscover: true } })
-  writeFileSync(join(root, 'docs/skills/demo/SKILL.md'), '---\nname: demo\ndescription: Example\n---\nDemo')
-  const cost = JSON.parse(readFileSync(join(brand, 'capabilities/cos-cost/manifest.json'), 'utf8'))
+  writeFileSync(join(root, 'docs', 'skills', 'demo', 'SKILL.md'), '---\nname: demo\ndescription: Example\n---\nDemo')
+  const cost = JSON.parse(readFileSync(join(brand, 'capabilities/cos-cost/manifest.json'), 'utf8')) as { skills?: unknown; mcp: { headers: Record<string, string> }[] }
   delete cost.skills
   write('cos-cost/manifest.json', cost)
   expect(() => loadProduct(dir)).toThrow(/services.json/)
@@ -81,7 +82,9 @@ it('allows independent skills and MCP modules, skips excluded packages and rejec
   const catalog = loadProduct(dir)
   expect(catalog.servers[0]?.skillCount).toBe(0)
   expect(catalog.skills.size).toBe(1)
-  cost.mcp[0].headers.Authorization = 'literal'
+  const server = cost.mcp.at(0)
+  if (server === undefined) throw new HarnessError('missing fixture MCP entry', 'TEST_MCP_FIXTURE_MISSING')
+  server.headers.Authorization = 'literal'
   write('cos-cost/manifest.json', cost)
   expect(() => loadProduct(dir)).toThrow(/product MCP/)
 })

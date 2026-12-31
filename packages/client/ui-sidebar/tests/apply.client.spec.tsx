@@ -33,7 +33,10 @@ async function bench(declare = true) {
   await owner.await()
   if (ctx === undefined) throw new Error('the sidebar fixture owner did not activate')
   await ctx.plugin(SlotRegistry).await()
-  const layout = { toggleSidebar: vi.fn(), selectPanel: vi.fn(), panelInfo: createSnapshotStore({ activePanelId: null as MainPanelId | null }) }
+  const layout = {
+    toggleSidebar: vi.fn(), selectPanel: vi.fn(),
+    panelInfo: createSnapshotStore({ activePanelId: null as MainPanelId | null }),
+  }
   const uiWorkspace = { startSession: vi.fn() }
   ctx.provide('shortcuts', { catalog: createSnapshotStore([]) } as never)
   ctx.provide('layout', layout)

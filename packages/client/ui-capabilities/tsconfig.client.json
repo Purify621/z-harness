@@ -19,6 +19,9 @@
     },
     {
       "path": "../ui-primitives"
+    },
+    {
+      "path": "../../util/error"
     }
   ]
 }

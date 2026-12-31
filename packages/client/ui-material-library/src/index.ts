@@ -1,4 +1,5 @@
 /** Account library for local references, attachment objects and retained snapshots. */
+import { MaterialError } from './error.ts'
 import type { OfficeSourceKey } from '@deepseek-ai/dsh-office-kit'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
@@ -7,7 +8,7 @@ import type {} from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-api-workspace-files'
 import type {} from '@deepseek-ai/dsh-fs'
-import { importLocalAttachment } from '@deepseek-ai/dsh-attachment-local'
+import { importLocalAttachment } from '@deepseek-ai/dsh-attachment-local/migration'
 import type { SessionHeader, SessionId, SessionEvent } from '@deepseek-ai/dsh-session'
 import { createHash, randomUUID, verify } from 'node:crypto'
 import { mkdir, readFile, writeFile, stat, unlink } from 'node:fs/promises'
@@ -90,7 +91,7 @@ function mediaOf(name: string): string {
  * @param config - account directory and byte limit.
  */
 export async function apply(ctx: Context, config: Config): Promise<void> {
-  if (!isAbsolute(config.root)) throw new Error('Material root must be absolute')
+  if (!isAbsolute(config.root)) throw new MaterialError('Material root must be absolute', 'MATERIAL_INVALID_CONFIGURATION')
   const display = await ctx.storageDomain.open(preferences)
   ctx.effect(() => () => display.close())
   const settings = display.table('display')
@@ -489,7 +490,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           ...(entry.location.kind === 'reference' ? {} : { bytes: entry.bytes }),
           read: async (upstream, maxBytes) => {
             const bytes = await read(entry, Math.min(config.maxBytes, maxBytes), AbortSignal.any([signal, upstream]))
-            if (!bytes) throw new Error('Office source unavailable')
+            if (!bytes) throw new MaterialError('Office source unavailable', 'MATERIAL_SOURCE_UNAVAILABLE')
             return { bytes, version }
           },
         },

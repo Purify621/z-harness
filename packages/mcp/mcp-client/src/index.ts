@@ -213,13 +213,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   registerServerContext(ctx, config.serverName, connection)
   if (scopeOf(ctx) === undefined) {
     const lifetime = new AbortController()
-    ctx.effect(() => () => lifetime.abort(), 'mcp-client.probe')
+    ctx.effect(() => () => { lifetime.abort() }, 'mcp-client.probe')
     ctx.on('mcp/server-control', (name) => {
       if (name !== config.serverName) return
       return {
         status: status.current(),
         probe: signal => probeServer(ctx, config, { signal: AbortSignal.any([signal, lifetime.signal]) }),
-        retry: connection.retry,
+        retry: () => connection.retry(),
       }
     })
   }

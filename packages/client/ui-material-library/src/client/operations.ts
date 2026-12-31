@@ -98,7 +98,7 @@ export async function exportFiles(
 ): Promise<File> {
   if (items.length === 1 && items[0]) return loaded.get(items[0].id) ?? content(items[0], signal)
   if (!items.length || items.length >= 65535 || items.reduce((n, f) => n + f.bytes, 0) > limit) {
-    throw new RangeError('Archive capacity exceeded')
+    throw /* plain-error: exportFiles rejects over-capacity archives with RangeError. */ new RangeError('Archive capacity exceeded')
   }
   const used = new Set<string>()
   const parts: BlobPart[] = []
@@ -107,14 +107,19 @@ export async function exportFiles(
   const zip = new Zip((failure, chunk) => {
     if (failure) { error = failure; return }
     bytes += chunk.byteLength
-    if (bytes > limit) { error = new RangeError('Archive capacity exceeded'); return }
+    if (bytes > limit) {
+      error = /* plain-error: Preserve exportFiles' capacity RangeError. */ new RangeError('Archive capacity exceeded')
+      return
+    }
     parts.push(chunk.slice())
   })
   try {
     for (const item of items) {
       signal.throwIfAborted()
       const file = loaded.get(item.id) ?? await content(item, signal)
-      if (bytes + file.size > limit) throw new RangeError('Archive capacity exceeded')
+      if (bytes + file.size > limit) {
+        throw /* plain-error: Preserve exportFiles' capacity RangeError. */ new RangeError('Archive capacity exceeded')
+      }
       const entry = new ZipPassThrough(archiveName(file.name, used))
       zip.add(entry)
       entry.push(new Uint8Array(await file.arrayBuffer()), true)

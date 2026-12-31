@@ -19,7 +19,9 @@ export function openDirectory(dir: string): boolean {
     // explorer 对正斜杠路径会静默回落到默认文件夹（实测打开成了「文档」），必须喂反斜杠。
     dir = dir.split('/').join('\\')
   }
-  const launcher = process.platform === 'win32' ? 'explorer' : process.platform === 'darwin' ? 'open' : 'xdg-open'
+  let launcher = 'xdg-open'
+  if (process.platform === 'win32') launcher = 'explorer'
+  else if (process.platform === 'darwin') launcher = 'open'
   try {
     // GUI 启动器不能带 windowsHide：该 flag 把 SW_HIDE 写进 STARTUPINFO，explorer 的
     // 首个窗口据此创建为隐藏——实机表现是「打开目录」点了没反应，窗口其实开了。

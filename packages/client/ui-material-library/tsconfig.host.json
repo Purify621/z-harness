@@ -53,6 +53,9 @@
     },
     {
       "path": "../../attachment/attachment-local"
+    },
+    {
+      "path": "../../util/error"
     }
   ]
 }

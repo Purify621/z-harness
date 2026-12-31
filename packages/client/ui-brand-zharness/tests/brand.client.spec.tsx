@@ -156,6 +156,39 @@ describe('COS page placeholder', () => {
     vi.restoreAllMocks()
   })
 
+  it('does not reveal the native page when a covering dialog appears during its first show', async () => {
+    const pending = Promise.withResolvers<void>()
+    const bridge = {
+      show: vi.fn(async () => {}).mockReturnValueOnce(pending.promise),
+      setBounds: vi.fn(async () => {}),
+      hide: vi.fn(async () => {}),
+    }
+    vi.stubGlobal('dshCosPage', bridge)
+    vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} })
+    const view = render(<CosPage t={key => key} />)
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    dialog.setAttribute('aria-modal', 'true')
+    try {
+      await act(async () => { await Promise.resolve() })
+      expect(bridge.show).toHaveBeenCalledOnce()
+      document.body.append(dialog)
+      await act(async () => { await Promise.resolve() })
+      await act(async () => { pending.resolve(); await Promise.resolve() })
+      expect(bridge.setBounds).not.toHaveBeenCalled()
+      expect(bridge.hide).toHaveBeenCalledOnce()
+      expect(view.getByRole('status').textContent).toBe('cos.loading')
+      dialog.remove()
+      await act(async () => { await Promise.resolve() })
+      expect(bridge.show).toHaveBeenCalledTimes(2)
+      expect(bridge.setBounds).toHaveBeenCalledOnce()
+      expect(view.queryByRole('status')).toBeNull()
+    } finally {
+      dialog.remove()
+      view.unmount()
+    }
+  })
+
   it('shows the embedded page and hides it when the panel leaves', async () => {
     const bridge = { show: vi.fn(async () => {}), setBounds: vi.fn(async () => {}), hide: vi.fn(async () => {}) }
     vi.stubGlobal('dshCosPage', bridge)

@@ -4,22 +4,25 @@
  * throwing when HMR is absent or reconciliation fails.
  */
 
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { describe, expect, it } from 'vitest'
 import { recomposeProfile } from './recompose.ts'
 import type { CapabilitiesHost } from './types.ts'
 
-type HostLike = {
-  webServer: unknown
-  skills: unknown
-  get?: (name: string) => unknown
-}
+type HostLike = Pick<CapabilitiesHost, 'get'>
 
 function stubHost(over: Partial<HostLike> = {}): CapabilitiesHost {
   return {
     webServer: { register: () => () => undefined },
-    skills: {},
+    skills: {
+      catalogDescription: () => '',
+      registerDisabledFiles: () => () => undefined,
+      list: () => Promise.resolve([]),
+      get: () => Promise.resolve(undefined),
+    },
+    bail: () => undefined,
     ...over,
-  } as unknown as CapabilitiesHost
+  }
 }
 
 function hmrStub(reconcile: () => Promise<{
@@ -45,7 +48,7 @@ function hmrStub(reconcile: () => Promise<{
       }
     },
     reconcileProfile: () => {
-      if (!exclusive) return Promise.reject(new Error('HMR profile reconciliation must run inside runExclusive'))
+      if (!exclusive) return Promise.reject(new HarnessError('HMR profile reconciliation must run inside runExclusive', 'TEST_HMR_RECONCILE_ORDER'))
       return reconcile()
     },
   }
@@ -65,7 +68,7 @@ describe('recomposeProfile（在线重组）', () => {
     const host = stubHost({ get: () => undefined })
     Object.defineProperty(host, 'root', {
       get() {
-        throw new Error('cannot get property "root" without inject')
+        throw new HarnessError('cannot get property "root" without inject', 'TEST_ROOT_ACCESS')
       },
     })
     await expect(recomposeProfile(host)).resolves.toBe(false)
@@ -80,7 +83,7 @@ describe('recomposeProfile（在线重组）', () => {
     const host = stubHost({ get: name => (name === 'hmr' ? hmr : undefined) })
     Object.defineProperty(host, 'root', {
       get() {
-        throw new Error('cannot get property "root" without inject')
+        throw new HarnessError('cannot get property "root" without inject', 'TEST_ROOT_ACCESS')
       },
     })
     await expect(recomposeProfile(host)).resolves.toBe(true)
@@ -103,7 +106,7 @@ describe('recomposeProfile（在线重组）', () => {
   })
 
   it('is false when HMR reconciliation throws', async () => {
-    const hmr = hmrStub(() => Promise.reject(new Error('candidate activation failed')))
+    const hmr = hmrStub(() => Promise.reject(new HarnessError('candidate activation failed', 'TEST_HMR_ACTIVATION_FAILURE')))
     const host = stubHost({ get: name => (name === 'hmr' ? hmr : undefined) })
     await expect(recomposeProfile(host)).resolves.toBe(false)
   })

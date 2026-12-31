@@ -56,8 +56,8 @@ export function loadState(dshHome?: string): PluginState {
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<PluginState>
     if (!Array.isArray(parsed.skillRoots)) return emptyState()
-    const roots = parsed.skillRoots.filter((entry): entry is SkillRootEntry =>
-      typeof entry === 'object' && entry !== null && typeof entry.id === 'string' && Array.isArray(entry.roots))
+    const roots = parsed.skillRoots.filter((entry: unknown): entry is SkillRootEntry =>
+      typeof entry === 'object' && entry !== null && 'id' in entry && typeof entry.id === 'string' && 'roots' in entry && Array.isArray(entry.roots))
     return { skillRoots: roots }
   } catch {
     return emptyState()

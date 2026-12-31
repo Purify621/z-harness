@@ -7,6 +7,7 @@
  * beside this repo and a host that permits capturing child-process output.
  */
 
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { spawn, execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
@@ -43,7 +44,8 @@ function dsh(args: string[], env: NodeJS.ProcessEnv): Promise<{ code: number | n
       cwd: repoRoot,
       env: { ...process.env, ...env },
     }, (error, stdout, stderr) => {
-      const code = error === null ? 0 : typeof error.code === 'number' ? error.code : 1
+      let code = 0
+      if (error !== null) code = typeof error.code === 'number' ? error.code : 1
       resolve({ code, out: `${stdout}\n${stderr}` })
     })
   })
@@ -61,25 +63,25 @@ function bootWeb(dshHome: string): Promise<{ port: number }> {
     let buffer = ''
     const timer = setTimeout(() => {
       child.kill()
-      reject(new Error(`timed out waiting for dsh web URL line; output:\n${buffer.slice(-4000)}`))
+      reject(new HarnessError(`timed out waiting for dsh web URL line; output:\n${buffer.slice(-4000)}`, 'TEST_WEB_START_TIMEOUT'))
     }, 120_000)
     const onData = (chunk: Buffer): void => {
       buffer += chunk.toString()
       const match = /dsh web: http:\/\/127\.0\.0\.1:(\d+)/.exec(buffer)
       if (match !== null) {
         clearTimeout(timer)
-        child.stdout?.off('data', onData)
-        child.stderr?.off('data', onData)
+        child.stdout.off('data', onData)
+        child.stderr.off('data', onData)
         resolve({ port: Number(match[1]) })
       }
     }
-    child.stdout?.on('data', onData)
-    child.stderr?.on('data', onData)
+    child.stdout.on('data', onData)
+    child.stderr.on('data', onData)
     child.on('error', (error) => {
       clearTimeout(timer)
       reject(error)
     })
-    afterAll(() => { try { child.kill() } catch { /* already gone */ } })
+    afterAll(() => { try { child.kill() } catch (error) { /* already gone */ void error } })
   })
 }
 

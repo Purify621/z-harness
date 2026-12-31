@@ -71,6 +71,7 @@ The kernel packages boot and serve the page; the UI feature packages present it.
 | [`ui-goal/`](ui-goal/README.md) | Presents and manages the current goal | — |
 | [`ui-home-prompts/`](ui-home-prompts/README.md) | Previews and inserts task examples on the 智界 home | — |
 | [`ui-material-library/`](ui-material-library/README.md) | Account-scoped local file references, submitted attachments and deliveries | — |
+| [`ui-capabilities/`](ui-capabilities/README.md) | Manage skills and MCP servers in product Settings | — |
 | [`ui-trajectory/`](ui-trajectory/README.md) | Presents alternate views of agent activity | — |
 | [`commands/`](commands/README.md) | Defines how plugins register client commands and decorate Host commands | `ctx.commandUi` (definition) |
 | [`ui-commands/`](ui-commands/README.md) | Provides per-session command discovery, dispatch, and popups | `ctx.commandUi` (provider) |

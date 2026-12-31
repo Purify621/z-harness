@@ -1,4 +1,5 @@
 /** Fork product identity. Tests and checkouts without brand/product.json keep the upstream strings. */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,10 +27,12 @@ export function readProductBrand(): ProductBrand | undefined {
   const path = brandFile()
   if (path === undefined) return undefined
   const value: unknown = JSON.parse(readFileSync(path, 'utf8'))
-  if (typeof value !== 'object' || value === null) throw new Error('brand/product.json must be an object')
+  if (typeof value !== 'object' || value === null) throw new HarnessError('brand/product.json must be an object', 'PRODUCT_BRAND_INVALID')
   const record = value as Record<string, unknown>
   for (const key of ['displayName', 'slogan', 'packageName', 'executableName', 'appId', 'userDataName', 'officialName'] as const) {
-    if (typeof record[key] !== 'string' || record[key] === '') throw new Error(`brand/product.json ${key} must be a non-empty string`)
+    if (typeof record[key] !== 'string' || record[key] === '') {
+      throw new HarnessError(`brand/product.json ${key} must be a non-empty string`, 'PRODUCT_BRAND_INVALID')
+    }
   }
   const directory = dirname(path)
   return {

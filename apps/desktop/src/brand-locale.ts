@@ -23,8 +23,8 @@ export function brandLocale(locale: DesktopLocale, brand: ProductBrand | undefin
   if (brand === undefined) return locale
   const messages = { ...locale.messages }
   for (const key of Object.keys(messages) as (keyof DesktopMessages)[]) {
-    messages[key] = messages[key].replaceAll(brand.officialName, brand.displayName) as DesktopMessages[typeof key]
+    messages[key] = messages[key].replaceAll(brand.officialName, brand.displayName)
   }
-  messages.welcomeDescription = brand.slogan as DesktopMessages['welcomeDescription']
+  messages.welcomeDescription = brand.slogan
   return { id: locale.id, messages }
 }

@@ -7,16 +7,16 @@
  * keeping a future rename from blanking the whole section again. */
 import type { ReactElement } from 'react'
 import type { SVGProps } from 'react'
-import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
+import * as primitives from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 type IconComponent = (props: { className?: string; size?: number } & SVGProps<SVGSVGElement>) => ReactElement | null
 
-const table = primitives as unknown as Record<string, IconComponent | undefined>
+const table: Record<string, unknown> = primitives
 
 const pick = (...names: string[]): IconComponent => {
   for (const name of names) {
     const found = table[name]
-    if (found !== undefined) return found
+    if (typeof found === 'function') return found as IconComponent
   }
   return () => null
 }

@@ -61,7 +61,7 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, onSelect
     if (leaveGuard.current) leaveGuard.current(action)
     else action()
   }, [])
-  const requestClose = useCallback(() => leave(onClose), [leave, onClose])
+  const requestClose = useCallback(() => { leave(onClose) }, [leave, onClose])
   useModalLayer(panel, true, requestClose)
 
   // Portalled beside #root like the Modal primitive: a covering surface mounted
@@ -86,7 +86,7 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, onSelect
                 aria-current={row.id === active ? 'true' : undefined}
                 data-modal-autofocus={row.id === active ? '' : undefined}
                 onFocus={(event) => { event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }}
-                onClick={() => { if (row.id !== active) leave(() => onSelect(row.id)) }}
+                onClick={() => { if (row.id !== active) leave(() => { onSelect(row.id) }) }}
               >
                 <span className={css.navIcon} aria-hidden="true">
                   {renderSlot('settings.section.icon', { size: 16, active: row.id === active }, {

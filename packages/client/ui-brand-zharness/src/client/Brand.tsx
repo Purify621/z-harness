@@ -45,7 +45,9 @@ export function preloadBrandMarks(): () => void {
  */
 export function BrandMark({ size, t }: (SidebarBrandMarkOwnerProps | HeroBrandMarkOwnerProps) & PropsLocale<typeof NS>) {
   const hero = size >= 28
-  const align = size <= 20 ? 'sidebar' : hero ? 'hero' : undefined
+  let align: 'sidebar' | 'hero' | undefined
+  if (size <= 20) align = 'sidebar'
+  else if (hero) align = 'hero'
   return <img className={css.mark} src={hero ? heroLogo : logo} alt={t('name')} decoding="sync"
     width={hero ? HERO_WORDMARK_WIDTH : size} height={hero ? HERO_WORDMARK_HEIGHT : size}
     {...(align === undefined ? {} : { 'data-align': align })} />

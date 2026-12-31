@@ -1,4 +1,5 @@
 /** The account library and multi-file picker share filters and origin labels. */
+import { MaterialError } from '../error.ts'
 import { useCallback, useEffect, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, useMemo, useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -132,6 +133,9 @@ function FileButton({
   const when = order === 'added' ? file.firstTime : file.time
   const date = order === 'modified' ? file.status?.modified : when
   const timeKey = order === 'name' ? 'time' : order
+  const iconSize = picking ? 26 : 30
+  const timeTitle = date === undefined ? t('unknown') : new Date(date).toLocaleString()
+  const timeText = date === undefined ? t('unknown') : relativeTime(date, now, t('language'), t('justNow'))
   const onKeyDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (picking || (event.key !== ' ' && event.key !== 'Enter')) return
     event.preventDefault()
@@ -151,7 +155,7 @@ function FileButton({
     <button type="button" className={css.file} title={file.name} aria-busy={card.loading} onKeyDown={onKeyDown} onClick={onClick} {...button}>
       {picking && <span className={css.check} aria-hidden>{checked && <IconCheckOutlineRegular />}</span>}
       {schedule ? <Thumbnail file={file} card={card} hint={t('generating')} />
-        : <FileTypeIcon path={file.name} size={picking ? 26 : 30} />}
+        : <FileTypeIcon path={file.name} size={iconSize} />}
       <span className={css.summary}>
         <span className={css.name}>
           <span className={css.filename}>{long
@@ -160,8 +164,8 @@ function FileButton({
           {file.favorite && <span className={css.star} aria-label={t('favorite')}>★</span>}</span>
         <span className={css.sub}>
           {schedule ? t(by) + ' · ' : file.name.includes('.') && file.name.slice(file.name.lastIndexOf('.') + 1).toUpperCase() + ' · '}
-          {order === 'size' ? size(file.bytes) : <time title={t(timeKey) + ' · ' + (date === undefined ? t('unknown') : new Date(date).toLocaleString())}>
-            {date === undefined ? t('unknown') : relativeTime(date, now, t('language'), t('justNow'))}
+          {order === 'size' ? size(file.bytes) : <time title={t(timeKey) + ' · ' + timeTitle}>
+            {timeText}
           </time>}
           {file.independent && ' · ' + t('copy')}
         </span>
@@ -554,7 +558,8 @@ function Browser({
     setPopup(menu)
   }, [busy, dismiss, popup])
   const start = useCallback((event: MouseEvent<HTMLElement>) => {
-    const files = managing ? selection : item ? [item] : []
+    const currentFiles = item ? [item] : []
+    const files = managing ? selection : currentFiles
     if (!files.length) return
     if (workspaces.length > 1) trigger(event, 'target', files[0])
     else if (workspaces[0]) sendToDraft(files, workspaces[0].workspaceId)
@@ -698,7 +703,12 @@ function Browser({
     sendToDraft, sessions, archived, navigate, download, act, checkOne, channel, t, guard])
   const noFiles = !entries.length
   const narrowed = Boolean(count || query.trim())
-  const emptyKey: Label = noFiles ? 'empty' : narrowed ? 'noMatch' : tab === 'favorite' ? 'noFavorites' : 'noType'
+  let emptyKey: Label = 'noType'
+  if (noFiles) emptyKey = 'empty'
+  else if (narrowed) emptyKey = 'noMatch'
+  else if (tab === 'favorite') emptyKey = 'noFavorites'
+  const emptyAction = narrowed ? 'reset' : 'viewAll'
+  const openPreviewOriginal = item?.path && catalogue?.desktop ? openOriginal : undefined
   const problem = error ?? (catalogue?.failed ? 'partial' : undefined)
   const detailActions = info && (!renderer(info.item) || unavailable(info.item))
   const downloadInfo = useCallback(() => { if (info) download(info.item) }, [info, download])
@@ -727,7 +737,7 @@ function Browser({
         if (lifetime.current?.signal.aborted) return
         try {
           const { id } = await add(file, copy, link)
-          if (!id) throw new Error('Missing material id')
+          if (!id) throw new MaterialError('Missing material id', 'MATERIAL_INVALID_RESPONSE')
           if (known.has(id)) duplicates++
           else { known.add(id); added++ }
         } catch (error) {
@@ -915,7 +925,7 @@ function Browser({
         {narrowed ? <IconSearchOutlineRegular size={34} /> : <IconLayersOutlineRegular size={36} />}
         <h2>{t(emptyKey)}</h2>
         {noFiles ? <><span>{t('guidance')}</span>{!picking && addButton(false)}</>
-          : <Button variant="outline" onClick={reset}>{t(narrowed ? 'reset' : 'viewAll')}</Button>}
+          : <Button variant="outline" onClick={reset}>{t(emptyAction)}</Button>}
       </div>}
       <div ref={scroll} className={css.list} data-grid={grid} data-managing={managing}>
         {filtered.length > 0 && <div className={css.window} style={{ height: virtual.getTotalSize(), paddingTop: groups[0]?.start ?? 0 }}>
@@ -924,8 +934,16 @@ function Browser({
             {filtered.slice(group.index * width, group.index * width + width).map(({ item: file, source, chats }) => {
               const checked = selectedKeys.has(file.id)
               const active = checked || file === item || file.id === menuId
-              const by = source === 'submitted' ? 'me' : source === 'delivered' ? 'ai' : 'manual'
-              return <div key={file.id} data-material={file.id} data-selected={active} data-checked={checked} className={css.row}
+              let by: Label = 'manual'
+              let sourceHint: Label = 'manualHint'
+              let SourceIcon = IconFolderCloseRegular
+              if (source === 'submitted') {
+                by = 'me'; sourceHint = 'meHint'; SourceIcon = IconUserOutlineRegular
+              } else if (source === 'delivered') {
+                by = 'ai'; sourceHint = 'aiHint'; SourceIcon = IconSparkleRegular
+              }
+              return <div key={file.id} data-material={file.id} data-selected={active} data-checked={checked}
+                data-unavailable={unavailable(file)} className={css.row}
                 onContextMenu={(event) => {
                   if (picking) return
                   event.preventDefault()
@@ -943,8 +961,8 @@ function Browser({
                   disabled={busy || (picking && unavailable(file) && !checked)} />
                 {!grid && !managing && !picking && chats.length > 1 && <Button size="sm" className={css.related} value={file.id} onClick={seeChats}>
                   {chats.length} {t('chats')}</Button>}
-                {!grid && <span className={css.source} title={t(source === 'submitted' ? 'meHint' : source === 'delivered' ? 'aiHint' : 'manualHint')}>
-                  {source === 'submitted' ? <IconUserOutlineRegular /> : source === 'delivered' ? <IconSparkleRegular /> : <IconFolderCloseRegular />}
+                {!grid && <span className={css.source} title={t(sourceHint)}>
+                  <SourceIcon />
                   {t(by)}
                 </span>}
                 {!picking && !managing && more(file)}
@@ -976,7 +994,8 @@ function Browser({
         <Button variant="primary" disabled={!selected.length || busy} onClick={addSelected}>{t('insert')}</Button>
       </div>}
     </div>
-    {item && !picking && <section className={css.preview} data-photo={photo} aria-label={t(photo ? 'photo' : 'preview')}
+    {item && !picking && <section className={css.preview} data-photo={photo} data-gallery={photo && images.length > 1 && imageIndex >= 0}
+      aria-label={t(photo ? 'photo' : 'preview')}
       onMouseDown={(event) => { if (event.button === 3) event.preventDefault() }}
       onAuxClick={(event) => {
         if (event.button === 3) { event.preventDefault(); hide() }
@@ -1014,7 +1033,7 @@ function Browser({
             {native && item.status?.state === 'missing' && <Button variant="outline" onClick={relink}>{t('relink')}</Button>}
           </div>
         </div> : <Preview onVersion={onVersion} closePhoto={hide} key={`${item.id}/${readerRevision}`} t={t} item={item} renderFactorySlot={renderFactorySlot}
-          download={downloadCurrent} openOriginal={item.path && catalogue?.desktop ? openOriginal : undefined} />}
+          download={downloadCurrent} openOriginal={openPreviewOriginal} />}
       </div>
       {photo && images.length > 1 && imageIndex >= 0 && <div className={css.gallery}>
         <Button size="sm" className={css.icon} disabled={imageIndex === 0} onClick={previous}

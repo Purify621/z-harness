@@ -14,15 +14,15 @@ const windows = target.startsWith('win-')
 const linux = target === 'linux-x64'
 const artifacts = desktopArtifactOutput(paths, { unsigned: values.unsigned, skipNotarization: values['skip-notarization'] }).directory
 const names = packagedNames(process.env)
-const application = windows ? join(artifacts, 'win-unpacked')
-  : linux ? join(artifacts, 'linux-unpacked')
-    : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', names.app, 'Contents')
+let application: string
+if (windows) application = join(artifacts, 'win-unpacked')
+else if (linux) application = join(artifacts, 'linux-unpacked')
+else application = join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', names.app, 'Contents')
 const resources = join(application, windows || linux ? 'resources' : 'Resources')
-const executable = windows
-  ? join(application, `${names.executable}.exe`)
-  : linux
-    ? join(application, names.artifact)
-    : join(application, 'MacOS', names.executable)
+let executable: string
+if (windows) executable = join(application, `${names.executable}.exe`)
+else if (linux) executable = join(application, names.artifact)
+else executable = join(application, 'MacOS', names.executable)
 const descriptor = await verifyDesktopRuntime(paths.dsh, readDesktopRuntime(paths.dsh).release.version,
   resolveDesktopPackageTarget(target))
 if (windows && !values.unsigned) await verifyWindowsCode(dirname(executable))

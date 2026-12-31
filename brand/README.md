@@ -1,11 +1,13 @@
-# 智界4.0 品牌层
+# 智界4.0 product brand layer
 
-本目录管理智界 4.0 的产品标识、服务环境和[内置业务能力](capabilities/README.md)。业务清单和技能随产品分发，加载、连接、鉴权和工具权限仍由应用与插件负责。
+English | [中文](README.zh.md)
 
-`product.json` 是显示名、标语、安装包名和应用 ID 的来源。`services.json` 是业务系统根地址和随包模型密钥。`logo.png` 是方形图形标。界面插件在 `packages/client/ui-brand-zharness`，启动 `web` 和 `desktop` profile 时自动叠加上去，并关掉官方品牌插件。
+This directory owns the 智界 4.0 product identity, service environment, and [built-in business capabilities](capabilities/README.md). The module manifests and skills ship with the product; the app and plugins own loading, connection, authentication, and tool permissions.
 
-上游升级后保留本目录和该插件，再看侧栏、首页标记、欢迎页、关于、托盘和 Windows 安装包。系统提示里的 DeepSeek Harness 保持原样。命令和协议仍是 `dsh`。仓库内 npm 包名仍是 `@deepseek-ai/dsh-*`。
+`product.json` provides the display name, slogan, installer name, and app ID. `services.json` contains service root addresses and the bundled model credential. `logo.png` is the square mark. The UI plugin is in `packages/client/ui-brand-zharness`; the `web` and `desktop` launchers automatically apply its overlay and disable the official brand plugin.
 
-打包桌面应用时，存在 `product.json` 就会使用这里的安装名 `zharness`、显示名和 Logo。未设置 `DSH_DESKTOP_APP_ID` 时应用 ID 用 `app.zharness.desktop`。
+When upgrading upstream, retain this directory and its plugin, then check the sidebar, home mark, welcome page, About screen, tray and Windows installer. The system prompt continues to use DeepSeek Harness. Commands and protocols remain `dsh`; repository npm package names remain `@deepseek-ai/dsh-*`.
 
-本机启动和打包用仓库根目录的 `zharness.ps1`（或 `pnpm zharness -- <命令>`）。PowerShell 里执行 `.\zharness.ps1 dev` 或 `.\zharness.ps1 pack`。`dev` 执行 `pnpm run dev:desktop`。`pack` 打未签名的 Windows 安装包，版本号是根目录和 `apps/desktop` 共同的产品版本加上本机日期和当天序号，例如产品版本 `0.3.0-alpha.1` 在 2026-12-15 第一次打包为 `0.3.0-alpha.1.20261215.1`，同一天再打为 `0.3.0-alpha.1.20261215.2`。序号记在 `apps/desktop/.desktop-build/pack-record.json`，并会看本机已有安装包文件名。产品版本本身不改。要换前缀时，把这两处 `package.json` 的 `version` 改成同一个新值，下一次打包从新前缀的 `.日期.1` 开始。`pack --print` 只打印将要使用的版本号。打包成功后最后三行是 `version`、安装包 `sha256`（全大写）和文件路径，便于粘贴。已安装的桌面端在启动、回到前台和大约每 10 分钟时，用登录令牌查询 COS 上更新的智界版本；有新版本时侧栏账号行出现更新按钮，点下去才后台下载，下完后再确认重启。未登录和开发态不探测。
+Desktop packaging uses the installer name `zharness`, product display name and logo when `product.json` exists. If `DSH_DESKTOP_APP_ID` is unset, the app ID is `app.zharness.desktop`.
+
+Local startup and packaging use root `zharness.ps1` (or `pnpm zharness -- <command>`). In PowerShell, use `.\zharness.ps1 dev` or `.\zharness.ps1 pack`. The dev command runs `pnpm run dev:desktop`. Pack builds an unsigned Windows installer, using the shared product version from root and `apps/desktop` followed by the local date and daily sequence; e.g. product version `0.3.0-alpha.1` on 2026-12-15 first becomes `0.3.0-alpha.1.20261215.1`, and then `0.3.0-alpha.1.20261215.2`. The sequence is recorded in `apps/desktop/.desktop-build/pack-record.json` and considers local installer filenames. It does not change the product version. To change the prefix, set both `package.json` versions to the same new value; the next pack starts with `.date.1`. `pack --print` prints the planned version only. Successful pack prints `version`, installer `sha256` (uppercase), and the file path. Installed Desktop checks COS for a newer product version using the login token at startup, foreground activation, and roughly every ten minutes. A new version displays an update button on the sidebar account row; the user starts the background download and confirms restart afterward. Signed-out and development modes do not check.

@@ -9,9 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-未限定作用域的客户端按服务器名应答本地 `mcp/server-control` 查询。它报告 supervisor 状态，并支持一次独立的有界探测；stdio 服务器可能因此再启动一个进程。手动重试对失败或退避中的连接走串行凭据刷新路径。清理未完成时会阻止替换。
-
-`dsh-mcp-client` 让模型使用外部 MCP（Model Context Protocol）服务器的工具与资源。每台服务器配置一条记录；其工具使用 `mcp__github__create_issue` 这样的名称。默认不启用任何服务器。运行模型回合的随附 profile 提供[共享资源发现与读取](../mcp-resources/README.zh.md)。调用方作用域为空时，不添加 MCP 工具或提示词文本。服务器指令作为字面文本加入已记录的系统提示词；MCP 提示词模板不受支持。配置 `toolLoading: on-demand` 时，系统提示词列出这些工具，由各 agent 加载所需的工具。缓慢或崩溃的服务器可能延迟启动，或让调用失败直至恢复。
+将模型连接到 MCP 服务器的工具和资源。每条配置指定一台服务器，可选择按需加载工具。控制查询、有界探测和串行手动重试有助于恢复失败的连接；不可用服务器可能延迟启动或导致调用失败。
 
 ## 目录
 
@@ -26,6 +24,10 @@ kind: "package-reference"
 
 <a id="use-this-package"></a>
 ## 使用本包
+
+未限定作用域的客户端按服务器名应答本地 `mcp/server-control` 查询。它报告 supervisor 状态，并支持一次独立的有界探测；stdio 服务器可能因此再启动一个进程。手动重试对失败或退避中的连接走串行凭据刷新路径。清理未完成时会阻止替换。
+
+`dsh-mcp-client` 让模型使用外部 MCP（Model Context Protocol）服务器的工具与资源。每台服务器配置一条记录；其工具使用 `mcp__github__create_issue` 这样的名称。默认不启用任何服务器。运行模型回合的随附 profile 提供[共享资源发现与读取](../mcp-resources/README.zh.md)。调用方作用域为空时，不添加 MCP 工具或提示词文本。服务器指令作为字面文本加入已记录的系统提示词；MCP 提示词模板不受支持。配置 `toolLoading: on-demand` 时，系统提示词列出这些工具，由各 agent 加载所需的工具。缓慢或崩溃的服务器可能延迟启动，或让调用失败直至恢复。
 
 当模型需要像调用原生工具一样调用外部 MCP 服务器时，添加 `dsh-mcp-client`。为每台服务器指定唯一名称和传输方式。官方 SDK 优先选择可用的 2026-07-28 协议，并回退到支持的旧版协议。本地程序使用 stdio，远端服务使用 Streamable HTTP；stdio 协商会先启动临时探测进程，再启动实际服务进程。
 

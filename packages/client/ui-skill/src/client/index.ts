@@ -5,6 +5,7 @@
  * @see [Candidate flow](../../README.md#candidate-flow)
  */
 // Type-only: the carrier types, the forwarded Host-event face and the ctx.remote merge.
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SkillEntry } from '@deepseek-ai/dsh-api-remotes/client'
@@ -147,7 +148,7 @@ export function apply(ctx: ClientContext): void {
       return result.value.skills
     } catch (cause) {
       signal.throwIfAborted()
-      throw new Error(t('reference.checkFailed'), { cause })
+      throw new HarnessError(t('reference.checkFailed'), 'SKILL_REFERENCE_CHECK_FAILED', { cause })
     }
   }
 
@@ -167,7 +168,7 @@ export function apply(ctx: ClientContext): void {
         const available = await pending
         signal.throwIfAborted()
         if (!available.some(skill => `/${skill.name}` === ref)) {
-          throw new Error(t('reference.unavailable', { name: ref }))
+          throw new HarnessError(t('reference.unavailable', { name: ref }), 'SKILL_REFERENCE_UNAVAILABLE')
         }
         return ref
       },

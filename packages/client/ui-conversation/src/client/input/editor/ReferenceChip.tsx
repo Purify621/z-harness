@@ -42,7 +42,9 @@ export interface ReferenceChipProps extends ReferenceChipData {
  * @param props - label, optional domain glyph, and the invalid bit.
  * @returns the chip body (icon + truncating label).
  */
-export function ReferenceChip({ source, reference, label, appearance, invalid, editor, nodeKey, renderSlot }: ReferenceChipProps): ReactNode {
+export function ReferenceChip({
+  source, reference, label, appearance, invalid, editor, nodeKey, renderSlot,
+}: ReferenceChipProps): ReactNode {
   const remove = useContext(SkillRemovalLabel)
   if (appearance === 'skill') {
     return (

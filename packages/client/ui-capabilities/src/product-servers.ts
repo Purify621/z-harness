@@ -1,4 +1,5 @@
 /** Product servers are children of the settings plugin, independent of user patch files. */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { Context } from '@deepseek-ai/cordis'
 import { apply as applyMcpClient, Config as mcpConfig, inject as mcpInject, name as mcpName } from '@deepseek-ai/dsh-mcp-client'
 import { listMcpScoped, type McpListResult } from './mcp.ts'
@@ -88,7 +89,7 @@ export function productServers(ctx: Context, catalog: ProductCatalog, profile: s
     list,
     reconcile,
     async toggle(id: string, off: boolean) {
-      if (closed || !catalog.servers.some(server => server.id === id)) throw new Error('Unknown product server')
+      if (closed || !catalog.servers.some(server => server.id === id)) throw new HarnessError('Unknown product server', 'UNKNOWN_PRODUCT_SERVER')
       disabled.set([id], !off)
       await reconcile()
     },

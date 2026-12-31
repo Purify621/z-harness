@@ -55,10 +55,10 @@ export function PdfBody(props: PdfBodyProps & { readonly loading: ReactNode }): 
   const view = props.useStore(state => state.byTab[tab.id] ?? DEFAULT_PDF_VIEW)
   const { actions, retainTab } = props
   useEffect(() => { retainTab(tab.id, tab.signal) }, [retainTab, tab.id, tab.signal])
-  const onPosition = useCallback((position: PdfPosition) => actions.position(tab.id, position), [actions, tab.id])
-  const onFailure = useCallback((page: number) => actions.failPage(tab.id, page), [actions, tab.id])
-  const clearFailures = useCallback(() => actions.clearFailedPages(tab.id), [actions, tab.id])
-  const onZoom = useCallback((zoom: ZoomPreference) => actions.zoom(tab.id, zoom), [actions, tab.id])
+  const onPosition = useCallback((position: PdfPosition) => { actions.position(tab.id, position) }, [actions, tab.id])
+  const onFailure = useCallback((page: number) => { actions.failPage(tab.id, page) }, [actions, tab.id])
+  const clearFailures = useCallback(() => { actions.clearFailedPages(tab.id) }, [actions, tab.id])
+  const onZoom = useCallback((zoom: ZoomPreference) => { actions.zoom(tab.id, zoom) }, [actions, tab.id])
   return <PdfReader {...props} view={view} lifetime={tab.signal} pageVisible={onPosition}
     pageFailed={onFailure} clearFailures={clearFailures} setPreference={onZoom} />
 }

@@ -1,4 +1,4 @@
-import type { IncomingMessage } from 'node:http'
+import type { OriginRequest } from './http.ts'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { dshLaunch, restartOwnedByShell, trustedRestartRequest } from './restart.ts'
@@ -25,8 +25,8 @@ describe('dshLaunch', () => {
   })
 })
 
-const request = (headers: Record<string, string | undefined>, address = '127.0.0.1'): IncomingMessage =>
-  ({ headers, socket: { remoteAddress: address } }) as unknown as IncomingMessage
+const request = (headers: Record<string, string | undefined>, address = '127.0.0.1'): OriginRequest =>
+  ({ headers, socket: { remoteAddress: address } })
 
 describe('trustedRestartRequest', () => {
   it('accepts a direct same-origin loopback request', () => {

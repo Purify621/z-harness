@@ -66,14 +66,16 @@ export function CosPage({ t }: PropsLocale<typeof NS>) {
     }
     setStatus('loading')
     let covered = pageHeld()
+    // The mutation observer and cleanup can change these flags while bridge calls are pending.
+    const canReveal = (): boolean => !stopped && !covered
     let chain = Promise.resolve()
     const reveal = (): void => {
       chain = chain.then(async () => {
-        if (stopped || covered) return
+        if (!canReveal()) return
         await bridge.show(boundsOf(element))
-        if (stopped || covered) return
+        if (!canReveal()) return
         await bridge.setBounds(boundsOf(element))
-        if (!stopped && !covered) setStatus('ready')
+        if (canReveal()) setStatus('ready')
       }, fail).catch(fail)
     }
     const syncCover = (): void => {
@@ -109,10 +111,13 @@ export function CosPage({ t }: PropsLocale<typeof NS>) {
     }
   }, [attempt])
   const retry = useCallback(() => { setAttempt(value => value + 1) }, [])
+  const statusCopy = (): string => {
+    if (status === 'failed') return t('cos.failed')
+    if (status === 'unavailable') return t('cos.unavailable')
+    return t('cos.loading')
+  }
   return <div ref={host} className={css.host}>
-    {status === 'ready' ? null : <p className={css.message} role="status">
-      {status === 'failed' ? t('cos.failed') : status === 'unavailable' ? t('cos.unavailable') : t('cos.loading')}
-    </p>}
+    {status !== 'ready' && <p className={css.message} role="status">{statusCopy()}</p>}
     {status === 'failed' && <Button variant="outline" onClick={retry}>{t('cos.retry')}</Button>}
   </div>
 }

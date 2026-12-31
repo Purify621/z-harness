@@ -4,6 +4,7 @@ import { createElement as h, type ReactNode } from 'react'
 import { CapabilitiesSection } from './CapabilitiesSection.tsx'
 import type { McpInjected, McpRow, McpScope } from './McpTab.tsx'
 import type { RootRowView, SkillsInjected, SkillRowView } from './SkillsTab.tsx'
+import { CapabilitiesClientError } from './errors.ts'
 import { zh, en } from './locales.ts'
 
 /** Locale dictionary namespace owned by this plugin. */
@@ -44,7 +45,7 @@ export interface CapabilitiesSectionProps {
 async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init)
   const body = (await response.json()) as T & { error?: string }
-  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
+  if (!response.ok) throw new CapabilitiesClientError(body.error ?? `HTTP ${response.status}`, 'CAPABILITIES_HTTP_FAILED')
   return body
 }
 
@@ -54,6 +55,7 @@ const post = (path: string, body: unknown): Promise<unknown> =>
 export const name = '@deepseek-ai/dsh-client-ui-capabilities'
 export const inject = ['slots', 'locale']
 
+/** Loaded editable skill body and rendered invocation preview. */
 export interface SkillBody { content: string; preview: string }
 
 /** One foreign-agent server from the import scan. */
@@ -89,6 +91,7 @@ export interface ImportRequest {
   conflict: 'skip' | 'overwrite'
 }
 
+/** Per-skill import outcomes returned after the host finishes the request. */
 export interface ImportOutcomeView {
   ok: boolean
   imported: Array<{ name: string; overwritten: boolean }>
@@ -138,13 +141,13 @@ export function apply(ctx: CapabilitiesClientContext): void {
       post('/dsh-plugin-capabilities/import/apply', { items, scope }) as Promise<{ ok: boolean; results: Array<{ name: string; ok: boolean; error?: string }>; applied?: boolean; restartNeeded?: boolean }>,
     restart: async (): Promise<void> => {
       if (window.dshDesktop !== undefined) return
-      try { await post('/dsh-plugin-capabilities/restart', {}) } catch { /* dying mid-restart is expected */ }
+      try { await post('/dsh-plugin-capabilities/restart', {}) } catch (_connectionClosedDuringRestart) { /* Restart closes the transport; desktop or polling owns recovery. */ }
     },
     desktop: window.dshDesktop !== undefined,
   }
 
   // Settings nav only: product disables the Plugins panel, so do not use plugins.item.
-  ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
+  ctx.effect(() => { ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'capabilities',
     order: 15,
@@ -155,7 +158,7 @@ export function apply(ctx: CapabilitiesClientContext): void {
     t,
     skills: skillsInjected,
     mcp: mcpInjected,
-  }))), 'ui-capabilities: settings.section')
+  }))) }, 'ui-capabilities: settings.section')
 }
 
 

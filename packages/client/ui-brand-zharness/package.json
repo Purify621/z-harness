@@ -27,7 +27,8 @@
     "./cordis.product.patch.yml": "./cordis.product.patch.yml",
     "./src/*": "./src/*",
     "./package.json": "./package.json",
-    "./assets/*": "./lib/assets/*"
+    "./assets/*": "./lib/assets/*",
+    "./locale/*.json": "./locale/*.json"
   },
   "dsh": {
     "client": {
@@ -64,6 +65,7 @@
     "react-dom": "^19.3.1"
   },
   "files": [
+    "locale/*.json",
     "lib/index.js",
     "lib/client.js",
     "lib/assets",

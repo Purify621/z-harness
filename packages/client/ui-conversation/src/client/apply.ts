@@ -310,7 +310,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
     }
     const conversation = concreteConversation(ctx)
     const current = conversation.resolveDraftAttachments(shell.snapshot.attachmentIds)
-    const limits = binding.session.projections.faceOf('imageLimits').getSnapshot() as import('@deepseek-ai/dsh-attachment').ImageAttachmentLimits | undefined
+    const limits = binding.session.projections.faceOf('imageLimits').getSnapshot() as import('@deepseek-ai/dsh-attachment/types').ImageAttachmentLimits | undefined
     const images = [...current.map(item => item.file), ...files].filter(file => isImageMediaType(file.type))
     if (limits && (images.length > limits.maxImagesPerMessage || images.some(image => image.size > limits.maxImageBytes)
       || images.reduce((total, file) => total + file.size, 0) > limits.maxMessageImageBytes)) return false

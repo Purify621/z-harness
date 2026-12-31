@@ -26,21 +26,22 @@ function clearReadOnly(dir: string): void {
     // link TARGET (possibly the user's own folder), so they are skipped —
     // rmSync removes the link itself without following it.
     if (entry.isDirectory()) {
-      try { chmodSync(child, 0o777) } catch { /* racing delete */ }
+      try { chmodSync(child, 0o777) } catch (error) { /* racing delete */ void error }
       clearReadOnly(child)
     } else if (entry.isFile()) {
-      try { chmodSync(child, 0o666) } catch { /* racing delete */ }
+      try { chmodSync(child, 0o666) } catch (error) { /* racing delete */ void error }
     }
   }
-  try { chmodSync(dir, 0o777) } catch { /* racing delete */ }
+  try { chmodSync(dir, 0o777) } catch (error) { /* racing delete */ void error }
 }
 
 /** Delete one directory tree (or lone file), tolerating Windows lock races. */
 export function removeTree(path: string): void {
   try {
     clearReadOnly(path)
-  } catch {
+  } catch (error) {
     // walk failure: rmSync reports the underlying error anyway
+    void error
   }
   rmSync(path, { recursive: true, force: true, ...RETRIES })
 }

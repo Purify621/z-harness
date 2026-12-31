@@ -7,7 +7,7 @@ import { extractTarGz } from './tar.ts'
 import { tarEntry } from './tar-fixture.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-caps-tar-'))
-afterAll(() => rmSync(root, { recursive: true, force: true }))
+afterAll(() => { rmSync(root, { recursive: true, force: true }) })
 
 function tarGz(entries: Buffer[]): Buffer {
   return gzipSync(Buffer.concat([...entries, Buffer.alloc(1024)]))
@@ -20,7 +20,7 @@ describe('extractTarGz', () => {
       tarEntry('owner-repo-abc123/', null),
       tarEntry('owner-repo-abc123/SKILL.md', Buffer.from('---\nname: x\n---\n')),
       tarEntry('owner-repo-abc123/docs/', null),
-      tarEntry('owner-repo-abc123/docs/a.md', Buffer.from('hello')),
+      tarEntry(['owner-repo-abc123', 'docs', 'a.md'].join('/'), Buffer.from('hello')),
     ])
     const written = extractTarGz(archive, target, { stripComponents: 1 })
     expect(written).toBe(4)

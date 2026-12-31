@@ -9,11 +9,17 @@
   en: 1e6c659d30db21c1
   zh: ce733bcd1363564b
 /deepseek-ai-dsh-client-ui-home-prompts/summary:
-  en: 04714936df81c9ad
-  zh: eaf3ed4f9b90597a
+  en: c12b5328d9ceb85e
+  zh: 12bbbb92899b8e62
+/deepseek-ai-dsh-client-ui-home-prompts/table-of-contents:
+  en: 9830d4e01b096392
+  zh: d786c13d26da1ec4
+/deepseek-ai-dsh-client-ui-home-prompts/use-this-package:
+  en: 3388a270c555c09a
+  zh: 8c5614aa7d350c8c
 /deepseek-ai-dsh-client-ui-home-prompts/skill-tags:
-  en: fd1bae4b7b438d3b
-  zh: 28bdc0fbb4c47b26
+  en: 2defe5612ab6b39f
+  zh: 59e160d3c7f50b63
 /deepseek-ai-dsh-client-ui-home-prompts/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -30,5 +36,8 @@
   en: 6643cb5a495ebe47
   zh: 81dd42a7a3d7b3b0
 /deepseek-ai-dsh-client-ui-home-prompts/known-limitations-and-deferred-work:
-  en: dec1a22a1132e3d3
-  zh: 1005fff356fce895
+  en: c8e7141a2bd2096f
+  zh: 57196fa70360ffcb
+/deepseek-ai-dsh-client-ui-home-prompts/known-limitations-and-deferred-work/dev-note:
+  en: 0a1253c6f7b5e8b9
+  zh: 9f56528562c7c914

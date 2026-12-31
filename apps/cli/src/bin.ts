@@ -6,6 +6,7 @@
 
 /* v8 ignore file -- built-bin acceptance exercises this self-executing dispatch. */
 
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { createRequire } from 'node:module'
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -23,11 +24,11 @@ function productDisplayName(): string | undefined {
   if (!existsSync(path)) return undefined
   const value: unknown = JSON.parse(readFileSync(path, 'utf8'))
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new Error('brand/product.json must be an object')
+    throw new HarnessError('brand/product.json must be an object', 'PRODUCT_BRAND_INVALID')
   }
   const displayName = (value as { displayName?: unknown }).displayName
   if (typeof displayName !== 'string' || displayName === '') {
-    throw new Error('brand/product.json displayName must be a non-empty string')
+    throw new HarnessError('brand/product.json displayName must be a non-empty string', 'PRODUCT_BRAND_INVALID')
   }
   return displayName
 }

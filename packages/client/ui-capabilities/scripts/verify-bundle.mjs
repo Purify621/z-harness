@@ -20,7 +20,7 @@ for (const module of ['react', '@deepseek-ai/dsh-client-ui-primitives', '@deepse
   // Externals appear as require("...") calls, never inlined. A platform
   // dependency used only as a type is erased at build time and absent
   // entirely — that is equally correct (nothing to fetch at runtime).
-  if (bundle.includes(`require("${module}")`)) continue
+  if (bundle.includes(`require("${module}")`) || bundle.includes(`require("${module}/client")`)) continue
   if (!bundle.includes(module)) continue
   failures.push(`platform module "${module}" leaked into the bundle (should be external or type-erased)`)
 }

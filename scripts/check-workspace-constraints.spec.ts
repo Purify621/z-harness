@@ -312,7 +312,7 @@ describe('package payload constraints', () => {
   it.each([
     ['packages/client/ui-brand-zharness', ['cordis.patch.yml', 'cordis.product.patch.yml', 'lib/assets']],
     ['packages/client/ui-capabilities', ['skills', 'market', 'cordis.patch.yml', 'locale/*.json']],
-  ] as const)('requires product runtime payloads and truthful repository provenance: %s', (dir, resources) => {
+  ] as const)('requires product runtime payloads and correct repository URL: %s', (dir, resources) => {
     const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
     expect(checkWorkspaceManifest({ dir, manifest })).toEqual([])
     for (const resource of resources) {

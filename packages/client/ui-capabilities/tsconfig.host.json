@@ -21,6 +21,9 @@
     },
     {
       "path": "../../mcp/mcp-client"
+    },
+    {
+      "path": "../../util/error"
     }
   ]
 }

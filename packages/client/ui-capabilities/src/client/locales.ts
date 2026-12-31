@@ -1,6 +1,9 @@
 /** zh/en dictionaries for the Settings capabilities tabs. */
 
 export const zh = {
+  githubLabel: 'GitHub',
+  githubRepoPlaceholder: 'https://github.com/anthropics/skills',
+  productVersion: 'v{version}',
   more: '更多操作',
   back: '返回技能列表',
   totalCount: '共',
@@ -271,6 +274,9 @@ export const zh = {
 }
 
 export const en = {
+  githubLabel: 'GitHub',
+  githubRepoPlaceholder: 'https://github.com/anthropics/skills',
+  productVersion: 'v{version}',
   more: 'More actions',
   back: 'Back to skills',
   totalCount: 'Total',

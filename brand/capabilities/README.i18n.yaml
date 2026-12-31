@@ -1,0 +1,13 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write brand/capabilities/README.md
+/built-in-zhibian-capabilities:
+  en: 6a13d92a821a45bd
+  zh: ca64c7cc988e9d24
+/built-in-zhibian-capabilities/add-or-update:
+  en: 91b9e56c4196442a
+  zh: cadd187031b41737
+/built-in-zhibian-capabilities/runtime-and-upgrades:
+  en: aa4c0ecaaaabdf1d
+  zh: 27e065a97d8d4deb

@@ -5,12 +5,13 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChangeEvent, ReactElement } from 'react'
-import { Button, Menu, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Menu, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Choice } from './Choice.tsx'
 import { FeedbackToast, useFeedback } from './FeedbackToast.tsx'
 import { IconRefresh, IconSkill } from './icons.ts'
 import { MarkdownPreview } from './MarkdownPreview.tsx'
 import { mcpErrorKey } from './mcp-error.ts'
+import { CapabilitiesClientError } from './errors.ts'
 import type { ImportOutcomeView, ImportRequest, OpenTarget, Translate, WorkspaceItemView } from './index.ts'
 
 /** One registered skill repository as the roots route reports it. */
@@ -151,20 +152,24 @@ function readZipBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => {
-      const text = String(reader.result ?? '')
+      const text = reader.result
+      if (typeof text !== 'string') {
+        reject(new CapabilitiesClientError('file read failed', 'CAPABILITIES_FILE_READ_FAILED'))
+        return
+      }
       const comma = text.indexOf(',')
       resolve(comma >= 0 ? text.slice(comma + 1) : text)
     }
-    reader.onerror = () => reject(new Error('file read failed'))
+    reader.onerror = () => { reject(new CapabilitiesClientError('file read failed', 'CAPABILITIES_FILE_READ_FAILED')) }
     reader.readAsDataURL(file)
   })
 }
 
-function kindLabel(kind: 'query' | 'analysis' | 'write'): string {
-  if (kind === 'write') return 'skillKindWrite'
-  if (kind === 'analysis') return 'skillKindAnalysis'
-  return 'skillKindQuery'
-}
+const kindLabel = {
+  query: 'skillKindQuery',
+  analysis: 'skillKindAnalysis',
+  write: 'skillKindWrite',
+} as const
 
 function serviceWarning(state: string): string {
   if (state === 'waiting') return 'serviceWaiting'
@@ -223,11 +228,11 @@ function SkillCard(props: {
   return (
     <li className="dpc-card dpc-skill">
       <button type="button" className="dpc-hit" disabled={busy || (props.selecting && !skill.policyEditable)}
-        onClick={() => props.selecting ? props.select(skill) : onOpen(skill)}>
+        onClick={() => { if (props.selecting) props.select(skill); else onOpen(skill) }}>
         <span className="dpc-cardTop">
           <strong className="dpc-cardTitle" title={skill.name}>{skill.product?.title ?? skill.name}</strong>
           {sourceLabel !== '' && <span className="dpc-tag" data-kind="source">{sourceLabel}</span>}
-          {skill.product?.kind && <span className="dpc-tag">{t(kindLabel(skill.product.kind))}</span>}
+          {skill.product?.kind && <span className="dpc-tag">{t(kindLabel[skill.product.kind])}</span>}
         </span>
         <span className="dpc-cardDesc" title={skill.description}>{skill.description}</span>
         {service && skillEnabled(skill) && <span className="dpc-formError">{t(serviceWarning(service))}</span>}
@@ -236,7 +241,7 @@ function SkillCard(props: {
         {service && skillEnabled(skill) && props.onOpenMcp && <button type="button" className="dpc-link" onClick={props.onOpenMcp}>{t('viewServer')}</button>}
         {tag.key && <span className="dpc-tag" data-kind={tag.off ? 'off' : undefined}>{t(tag.key)}</span>}
         {props.selecting ? (
-          <input type="checkbox" aria-label={skill.name} checked={props.selected} disabled={busy || !skill.policyEditable} onChange={() => props.select(skill)} />
+          <input type="checkbox" aria-label={skill.name} checked={props.selected} disabled={busy || !skill.policyEditable} onChange={() => { props.select(skill) }} />
         ) : <>
           {skill.policyEditable && (
             <button
@@ -247,7 +252,7 @@ function SkillCard(props: {
               aria-label={t('toggleSkill') + ' ' + skill.name}
               title={t('toggleSkillHint')}
               disabled={busy}
-              onClick={() => onToggle(skill)}
+              onClick={() => { onToggle(skill) }}
             >
               <span className="dpc-switchKnob" />
             </button>
@@ -273,12 +278,12 @@ function RootRow(props: {
   const remove = useCallback((): void => { onDelete(root.id) }, [onDelete, root.id])
   return (
     <li className="dpc-root">
-      <span className="dpc-tag" data-kind="source">{root.kind === 'git' ? 'GitHub' : t('rootLocal')}</span>
+      <span className="dpc-tag" data-kind="source">{root.kind === 'git' ? t('githubLabel') : t('rootLocal')}</span>
       <strong className="dpc-rootLabel" title={root.kind === 'git' ? root.url : root.path}>{root.label}</strong>
       <span className="dpc-rootPath">{root.kind === 'git' ? root.url : root.path}</span>
       {!root.live && <span className="dpc-tag" data-kind="off">{t('rootStale')}</span>}
       <span className="dpc-spacer" />
-      <button type="button" className="dpc-link" onClick={() => onOpenFolder(root)}>{t('openFolder')}</button>
+      <button type="button" className="dpc-link" onClick={() => { onOpenFolder(root) }}>{t('openFolder')}</button>
       <Button variant="ghost" size="sm" disabled={rootBusy} onClick={remove}>{t('delete')}</Button>
     </li>
   )
@@ -358,11 +363,11 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
         }
         setSkills(body.skills)
       },
-      (error: Error) => {
+      (error: unknown) => {
         if (!current) return
         setTarget(workspace)
         setSkills(previous => previous ?? [])
-        show(false, t('failed') + ' · ' + error.message)
+        show(false, t('failed') + ' · ' + (error instanceof Error ? error.message : String(error)))
       },
     )
     return () => { current = false }
@@ -370,8 +375,8 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
 
   useEffect(() => {
     if (!skills?.some(skill => linkedServiceState(skill) !== undefined)) return
-    const timer = window.setTimeout(() => setReload(value => value + 1), 2500)
-    return () => window.clearTimeout(timer)
+    const timer = window.setTimeout(() => { setReload(value => value + 1) }, 2500)
+    return () => { window.clearTimeout(timer) }
   }, [skills])
 
   useEffect(() => {
@@ -430,7 +435,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
             setSkills(body.skills)
             if (!predicate(body.skills)) tick()
           },
-          () => tick(),
+          () => { tick() },
         )
       }, 1000)
     }
@@ -483,7 +488,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
     try {
       await injected.policy(rows.map(row => row.name), enabled, workspace === '' ? undefined : { workspace })
       setSelected(null)
-      show(true, (enabled ? t('skillEnabled') : t('skillDisabledMsg')) + ' (' + rows.length + ')')
+      show(true, `${enabled ? t('skillEnabled') : t('skillDisabledMsg')} (${rows.length})`)
     } catch (error) {
       show(false, t('failed') + ' · ' + String(error instanceof Error ? error.message : error))
     } finally {
@@ -511,8 +516,8 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
       show(true, t('rootAdded'))
       setAddRoot(null)
       void injected.roots().then(
-        body => setRoots(body.roots),
-        () => setRoots([]),
+        (body) => { setRoots(body.roots) },
+        () => { setRoots([]) },
       )
       // The provider remounts asynchronously; refresh the catalog a few
       // times so the repository's skills appear without manual reload.
@@ -535,8 +540,8 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
       show(true, t('rootRemoved'))
       setRoots(null)
       void injected.roots().then(
-        body => setRoots(body.roots),
-        () => setRoots([]),
+        (body) => { setRoots(body.roots) },
+        () => { setRoots([]) },
       )
       setReload(value => value + 1)
     } catch (error) {
@@ -591,11 +596,9 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
       setImportError(t('importPickPath'))
       return
     }
-    const dest = importState.dest === 'user'
-      ? { kind: 'user' as const }
-      : importState.destId === ''
-        ? null
-        : { kind: 'workspace' as const, id: importState.destId }
+    let dest: ImportRequest['dest'] | null = null
+    if (importState.dest === 'user') dest = { kind: 'user' }
+    else if (importState.destId !== '') dest = { kind: 'workspace', id: importState.destId }
     if (dest === null) {
       setImportError(t('importPickDest'))
       return
@@ -740,11 +743,13 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
   const chosen = available.filter(skill => selected?.includes(skill.name))
   const rootLabel = roots?.find(root => root.id === confirmRootId)?.label
   const detail = skills?.find(skill => skill.name === editor?.name)
-  const select = useCallback((skill: SkillRowView): void => setSelected((current) => {
-    if (!current) return null
-    if (current.includes(skill.name)) return current.filter(name => name !== skill.name)
-    return [...current, skill.name]
-  }), [])
+  const select = useCallback((skill: SkillRowView): void => {
+    setSelected((current) => {
+      if (!current) return null
+      if (current.includes(skill.name)) return current.filter(name => name !== skill.name)
+      return [...current, skill.name]
+    })
+  }, [])
   const changeWorkspace = useCallback((id: string): void => {
     if (id === target) return
     generation.current++
@@ -789,6 +794,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
       show(false, t('copyFailed'))
     }
   }, [editor, show, t])
+  const copyCommandClick = useCallback((): void => { void copyCommand() }, [copyCommand])
   const copyDetail = useCallback((): void => {
     if (detail) void copySkill(detail)
   }, [copySkill, detail])
@@ -796,8 +802,10 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
     setImportState(current => current === null ? current : { ...current, kind })
   }, [])
   const changeImportDest = useCallback((value: string): void => {
-    setImportState(current => current === null ? current : {
-      ...current, dest: value === 'user' ? 'user' : 'workspace', destId: value === 'user' ? '' : value,
+    setImportState((current) => {
+      if (current === null) return current
+      const user = value === 'user'
+      return { ...current, dest: user ? 'user' : 'workspace', destId: user ? '' : value }
     })
   }, [])
   const changeImportConflict = useCallback((conflict: ImportState['conflict']): void => {
@@ -844,7 +852,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
               value={query}
               onChange={(event) => { setQuery(event.target.value); if (selected) setSelected([]) }}
             />
-            <button type="button" className="dpc-refresh" aria-label={t('refresh')} title={t('refresh')} disabled={busy} onClick={() => setReload(value => value + 1)}>
+            <button type="button" className="dpc-refresh" aria-label={t('refresh')} title={t('refresh')} disabled={busy} onClick={() => { setReload(value => value + 1) }}>
               <IconRefresh size={14} aria-hidden="true" />
             </button>
           </div>
@@ -887,7 +895,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
           </div>
           {selected && <div className="dpc-listHead">
             <label><input type="checkbox" disabled={busy || !available.length} checked={!!available.length && available.length === chosen.length}
-              onChange={e => setSelected(e.target.checked ? available.map(row => row.name) : [])} /> {t('selectAll')} ({chosen.length})</label>
+              onChange={(e) => { setSelected(e.target.checked ? available.map(row => row.name) : []) }} /> {t('selectAll')} ({chosen.length})</label>
             <span className="dpc-spacer" />
             <Button variant="outline" size="sm" disabled={busy || !chosen.some(row => !isEnabled(row))}
               onClick={enableChosen}>{t('enableAction')} ({chosen.filter(row => !isEnabled(row)).length})</Button>
@@ -951,16 +959,16 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
             <div className="dpc-form dpc-addRoot">
               <div className="dpc-addRootRow">
                 <Choice<AddRootState['kind']> label={t('rootKind')} value={addRoot.kind}
-                  options={[{ id: 'git', label: 'GitHub' }, { id: 'local', label: t('rootLocal') }]}
+                  options={[{ id: 'git', label: t('githubLabel') }, { id: 'local', label: t('rootLocal') }]}
                   onChange={changeAddRootKind} />
                 <input
                   className="dpc-input"
                   type="text"
-                  placeholder={addRoot.kind === 'git' ? 'https://github.com/anthropics/skills' : t('rootLocalPlaceholder')}
+                  placeholder={addRoot.kind === 'git' ? t('githubRepoPlaceholder') : t('rootLocalPlaceholder')}
                   aria-label={t('rootPlaceholder')}
                   value={addRoot.value}
                   autoFocus
-                  onChange={event => setAddRoot({ ...addRoot, value: event.target.value })}
+                  onChange={(event) => { setAddRoot({ ...addRoot, value: event.target.value }) }}
                   onKeyDown={(event) => { if (event.key === 'Enter') void doAddRoot() }}
                 />
                 <Button variant="primary" size="sm" disabled={rootBusy || addRoot.value.trim() === ''} onClick={onAddRootClick}>{t('add')}</Button>
@@ -982,7 +990,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
             {readOnly && detail?.editable && <Button variant="outline" size="sm" onClick={startEdit}>{t('edit')}</Button>}
           </div>
           <div className="dpc-form">
-            {readOnly ? <>
+            {readOnly && <>
               <h3>{detail?.product?.title ?? editor.name}</h3>
               <p>{editor.description}</p>
               <div className="dpc-facts">
@@ -994,10 +1002,10 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
                   {detail && !isEnabled(detail) && <p>{t('skillDisabled')}</p>}
                   {detail?.invocation.userInvocable && <div className="dpc-cardRow">
                     <code>/{editor.name}</code>
-                    <Button size="sm" variant="ghost" onClick={copyCommand}>{t('copyCommand')}</Button>
+                    <Button size="sm" variant="ghost" onClick={copyCommandClick}>{t('copyCommand')}</Button>
                   </div>}
                 </div>
-                <strong>{t('source')}</strong><span>{detail && sourceLabelOf(detail)}{detail?.product && ' · ' + detail.product.name + ' v' + detail.product.version} · {workspaces?.items.find(item => item.id === workspace)?.title ?? t('workspaceAll')}</span>
+                <strong>{t('source')}</strong><span>{detail && sourceLabelOf(detail)}{detail?.product && ' · ' + detail.product.name + ' ' + t('productVersion').replace('{version}', detail.product.version)} · {workspaces?.items.find(item => item.id === workspace)?.title ?? t('workspaceAll')}</span>
                 {detail?.product && (detail.product.services?.length || detail.product.servers.length > 0) && <>
                   <strong>{t('relatedServers')}</strong>
                   <span>{(detail.product.services ?? detail.product.servers.map(serverName => ({ serverName, state: 'unavailable' as const }))).map((item) => {
@@ -1013,14 +1021,15 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
                 <p className="dpc-formatHint">{t('previewNote')}</p>
                 <p><code>{editor.name}</code> · {editor.preview}</p>
               </details>}
-            </> : <>
+            </>}
+            {!readOnly && <>
               <label className="dpc-label">
                 <span>{t('skillName')}</span>
                 <input
                   className="dpc-input"
                   value={editor.name}
-                  disabled={readOnly || editor.mode === 'edit'}
-                  onChange={event => setEditor({ ...editor, name: event.target.value })}
+                  disabled={editor.mode === 'edit'}
+                  onChange={(event) => { setEditor({ ...editor, name: event.target.value }) }}
                 />
               </label>
               <label className="dpc-label">
@@ -1029,7 +1038,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
                   className="dpc-input"
                   value={editor.description}
                   disabled={readOnly}
-                  onChange={event => setEditor({ ...editor, description: event.target.value })}
+                  onChange={(event) => { setEditor({ ...editor, description: event.target.value }) }}
                 />
               </label>
               <label className="dpc-label">
@@ -1038,7 +1047,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
                   className="dpc-input"
                   value={editor.whenToUse}
                   disabled={readOnly}
-                  onChange={event => setEditor({ ...editor, whenToUse: event.target.value })}
+                  onChange={(event) => { setEditor({ ...editor, whenToUse: event.target.value }) }}
                 />
               </label>
               <div className="dpc-checks">
@@ -1047,7 +1056,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
                     type="checkbox"
                     checked={editor.modelInvocable}
                     disabled={readOnly}
-                    onChange={event => setEditor({ ...editor, modelInvocable: event.target.checked })}
+                    onChange={(event) => { setEditor({ ...editor, modelInvocable: event.target.checked }) }}
                   />
                   {t('modelInvocable')}
                 </label>
@@ -1056,7 +1065,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
                     type="checkbox"
                     checked={editor.userInvocable}
                     disabled={readOnly}
-                    onChange={event => setEditor({ ...editor, userInvocable: event.target.checked })}
+                    onChange={(event) => { setEditor({ ...editor, userInvocable: event.target.checked }) }}
                   />
                   {t('userInvocable')}
                 </label>
@@ -1067,10 +1076,10 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
                 <span>{t('skillContent')}</span>
                 <span className="dpc-spacer" />
                 <div className="dpc-segments" role="tablist" aria-label={t('skillContent')}>
-                  <button type="button" role="tab" aria-selected={preview} className="dpc-segment" data-active={preview ? 'true' : undefined} onClick={() => setPreview(true)}>
+                  <button type="button" role="tab" aria-selected={preview} className="dpc-segment" data-active={preview ? 'true' : undefined} onClick={() => { setPreview(true) }}>
                     {t('skillPreview')}
                   </button>
-                  <button type="button" role="tab" aria-selected={!preview} className="dpc-segment" data-active={!preview ? 'true' : undefined} onClick={() => setPreview(false)}>
+                  <button type="button" role="tab" aria-selected={!preview} className="dpc-segment" data-active={!preview ? 'true' : undefined} onClick={() => { setPreview(false) }}>
                     {readOnly ? t('skillPlainText') : t('edit')}
                   </button>
                 </div>
@@ -1082,7 +1091,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
                     className="dpc-textarea"
                     value={editor.content}
                     readOnly={readOnly}
-                    onChange={event => setEditor({ ...editor, content: event.target.value })}
+                    onChange={(event) => { setEditor({ ...editor, content: event.target.value }) }}
                   />
                 )}
             </div>
@@ -1142,7 +1151,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
                 options={[{ id: 'zip', label: t('importKindZip') }, { id: 'folder', label: t('importKindFolder') }, { id: 'file', label: t('importKindFile') }]}
                 onChange={changeImportKind} />
             </div>
-            {importState.kind === 'zip' ? (
+            {importState.kind === 'zip' && (
               <div className="dpc-label">
                 <div className="dpc-cardRow">
                   <label className="dpc-link" htmlFor="dpc-import-zip" style={{ cursor: 'pointer' }}>{t('importChooseZip')}</label>
@@ -1156,7 +1165,8 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
                   onChange={event => void onZipPick(event)}
                 />
               </div>
-            ) : (
+            )}
+            {importState.kind !== 'zip' && (
               <label className="dpc-label">
                 <span>{importState.kind === 'folder' ? t('importKindFolder') : t('importKindFile')}</span>
                 <input
@@ -1164,7 +1174,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
                   type="text"
                   placeholder={importState.kind === 'folder' ? t('importFolderPlaceholder') : t('importFilePlaceholder')}
                   value={importState.path}
-                  onChange={event => setImportState({ ...importState, path: event.target.value })}
+                  onChange={(event) => { setImportState({ ...importState, path: event.target.value }) }}
                 />
               </label>
             )}

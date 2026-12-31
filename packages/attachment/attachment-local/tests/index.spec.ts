@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import sharp from 'sharp'
+import { importLocalAttachment } from '@deepseek-ai/dsh-attachment-local/migration'
 import LocalAttachmentStore, {
-  importLocalAttachment,
   DEFAULT_NORMALIZED_IMAGE_MAX_BYTES,
   DEFAULT_NORMALIZED_IMAGE_MAX_DIMENSION,
   DEFAULT_NORMALIZED_IMAGE_MAX_PIXELS,

@@ -1,5 +1,6 @@
 /** Native account login before the harness host starts. */
 
+import { CosError } from './cos-error.ts'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -98,7 +99,7 @@ export function promptCosLogin(origin: string, home: string, rememberedAccount: 
       .then(logo => writeFile(join(directory, 'login.html'), loginPageDocument(theme, logo, rememberedAccount ?? ''), 'utf8'))
       .then(() => window.loadFile(join(directory, 'login.html')))
       .catch((error: unknown) => {
-        cancel(error instanceof Error ? error : new Error('登录窗口打开失败'))
+        cancel(error instanceof Error ? error : new CosError('登录窗口打开失败', 'COS_LOGIN_WINDOW_FAILED', { cause: error }))
       })
   })
 }

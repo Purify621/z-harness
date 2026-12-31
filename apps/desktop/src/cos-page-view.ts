@@ -1,4 +1,5 @@
 /** One long-lived COS web page. Hiding it does not reload the document. */
+import { CosError } from './cos-error.ts'
 import { WebContentsView, shell, type BrowserWindow } from 'electron'
 import { cosPageNavigationAllowed, cosPageTokenArgument } from './cos-api.ts'
 import type { PlatformBounds } from './platform-view.ts'
@@ -103,7 +104,7 @@ export class DesktopCosPage {
     const generation = this.generation
     const session = await this.readSession()
     if (generation !== this.generation) return
-    if (session === undefined) throw new Error('COS session unavailable')
+    if (session === undefined) throw new CosError('COS session unavailable', 'COS_SESSION_UNAVAILABLE')
     const view = new WebContentsView({
       webPreferences: {
         preload: this.preload,

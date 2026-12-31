@@ -1,6 +1,7 @@
 /** Selection and archive behavior without network or a document renderer. */
 import { expect, it } from 'vitest'
 import { archiveName, compare, exportFiles, relativeTime, orders, toggle } from '../src/client/operations.ts'
+import { add } from '../src/client/requests.ts'
 import type { Material, MaterialId } from '../src/protocol.ts'
 
 const a = 'a' as MaterialId
@@ -50,4 +51,14 @@ it('returns the sole successful file unchanged after resolving a partial downloa
   const saved = new File(['report'], file.name)
   const signal = new AbortController().signal
   expect(await exportFiles([file], 100, signal, new Map([[a, saved]]))).toBe(saved)
+})
+
+it('requires an attested native file for reference creation or relinking', async () => {
+  const selected = new File(['report'], file.name)
+  await expect(add(selected, false))
+    .rejects.toMatchObject({ name: 'MaterialError', code: 'MATERIAL_GRANT_UNAVAILABLE', message: 'Native file selection required' })
+  await expect(add(selected, true, a))
+    .rejects.toMatchObject({
+      name: 'MaterialError', code: 'MATERIAL_RELINK_REQUIRES_NATIVE_FILE', message: 'Cannot relink without a native file',
+    })
 })

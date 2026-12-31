@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { CompactionId } from '@deepseek-ai/dsh-compaction'
 import { tokenForProductAccount, tokenUsageFromEvent, tokenUsageReport } from '../src/token-usage-report.ts'
 
 describe('token usage report', () => {
@@ -37,21 +38,37 @@ describe('token usage report', () => {
 })
 
 describe('committed compaction provider usage', () => {
-  const event = (data: Record<string, unknown>, type = 'compaction/summary'): SessionEvent => ({
-    seq: 8, time: 1_700_000_000_000, type, data,
-  }) as unknown as SessionEvent
+  const envelope = { seq: SessionSeq(8), time: 1_700_000_000_000 }
+  const summary = {
+    compactionId: CompactionId('test'), summary: [], rawOutput: [],
+    shadowedRange: { start: SessionSeq(1), end: SessionSeq(4) }, shadowedSeqs: [SessionSeq(1), SessionSeq(4)],
+    shadowedTokenCount: 100, provider: 'mock', model: 'qwen',
+  }
+  const event = (data: SessionEvent<'compaction/summary'>['data']): SessionEvent => ({
+    ...envelope, type: 'compaction/summary', data,
+  })
   const usage = { inputTokens: 14, outputTokens: 7, totalTokens: 21 }
   it('reports one marked provider call with the actual model and unique event id', () => {
-    expect(tokenUsageFromEvent('session-1', event({ llmStreamCall: true, model: 'qwen3.8-flash-next', usage }))).toEqual({
+    expect(tokenUsageFromEvent('session-1', event({ ...summary, llmStreamCall: true, model: 'qwen3.8-flash-next', usage }))).toEqual({
       callId: 'session-1:8', modelId: 'qwen3.8-flash-next', inputTokens: 14, outputTokens: 7, totalTokens: 21,
       usageTime: 1_700_000_000_000,
     })
   })
   it('ignores unmarked summaries, estimates, missing usage and replacement messages', () => {
-    expect(tokenUsageFromEvent('session-1', event({ model: 'qwen', usage }))).toBeUndefined()
-    expect(tokenUsageFromEvent('session-1', event({ llmStreamCall: true, model: 'qwen', shadowedTokenCount: 999 }))).toBeUndefined()
-    expect(tokenUsageFromEvent('session-1', event({ usage }, 'user/message'))).toBeUndefined()
-    expect(tokenUsageFromEvent('session-1', event({ usage }, 'session/title-llm-request'))).toBeUndefined()
+    expect(tokenUsageFromEvent('session-1', event({ ...summary, usage }))).toBeUndefined()
+    expect(tokenUsageFromEvent('session-1', event({ ...summary, llmStreamCall: true, shadowedTokenCount: 999 }))).toBeUndefined()
+    const userData = {
+      role: 'user' as const, id: 'mock' as SessionEvent<'user/message'>['data']['id'],
+      content: [], source: { kind: 'user' as const }, usage,
+    }
+    const userEvent: SessionEvent<'user/message'> = { ...envelope, type: 'user/message', surfaceOp: 'append', data: userData }
+    expect(tokenUsageFromEvent('session-1', userEvent)).toBeUndefined()
+    const titleData = {
+      titleProvider: 'mock' as SessionEvent<'session/title-llm-request'>['data']['titleProvider'],
+      messageSeqs: [SessionSeq(1)], route: { provider: 'mock', model: 'qwen' }, system: '', messages: [], maxTokens: 32, usage,
+    }
+    const titleEvent: SessionEvent<'session/title-llm-request'> = { ...envelope, type: 'session/title-llm-request', data: titleData }
+    expect(tokenUsageFromEvent('session-1', titleEvent)).toBeUndefined()
   })
 })
 

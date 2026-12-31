@@ -14,7 +14,7 @@ beforeAll(() => {
   mkdirSync(dest, { recursive: true })
   mkdirSync(dshHome, { recursive: true })
 })
-afterAll(() => rmSync(base, { recursive: true, force: true }))
+afterAll(() => { rmSync(base, { recursive: true, force: true }) })
 
 const skillDoc = (name: string, description = 'test skill'): string =>
   `---\nname: ${name}\ndescription: ${description}\n---\n\nbody of ${name}\n`

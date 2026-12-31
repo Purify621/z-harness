@@ -6,11 +6,13 @@
     "tsBuildInfoFile": "lib/tsconfig.client.tsbuildinfo"
   },
   "include": [
+    "src/error.ts",
     "src/client",
     "src/protocol.ts",
     "src/css-modules.d.ts"
   ],
   "references": [
+    { "path": "../../util/error" },
     {
       "path": "../../../vendor/cordis"
     },

@@ -3,7 +3,7 @@
  * platform module table; never bundled). Only members used here are
  * declared — keep in sync with the host package. */
 
-declare module '@deepseek-ai/dsh-client-ui-primitives' {
+declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
   import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactElement, ReactNode, SVGProps } from 'react'
 
   export type ButtonVariant = 'primary' | 'ghost' | 'outline' | 'toolbar'

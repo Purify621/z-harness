@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { removeTree } from './rmtree.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-caps-rmtree-'))
-afterAll(() => rmSync(root, { recursive: true, force: true }))
+afterAll(() => { rmSync(root, { recursive: true, force: true }) })
 
 describe('removeTree', () => {
   it('deletes a tree holding read-only files and folders', () => {
@@ -21,6 +21,6 @@ describe('removeTree', () => {
   })
 
   it('treats a missing path as done (force semantics)', () => {
-    expect(() => removeTree(join(root, 'never-existed'))).not.toThrow()
+    expect(() => { removeTree(join(root, 'never-existed')) }).not.toThrow()
   })
 })

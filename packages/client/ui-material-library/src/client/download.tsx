@@ -51,7 +51,9 @@ export function useDownload(outcome: (skipped: MaterialId[], failed: boolean) =>
             signal.throwIfAborted()
             console.debug('Library download read failed', error)
           }
-          if (files.length > 1 && bytes > limit) throw new RangeError('Archive capacity exceeded')
+          if (files.length > 1 && bytes > limit) {
+            throw /* plain-error: Match exportFiles' native capacity RangeError. */ new RangeError('Archive capacity exceeded')
+          }
           done++
           setProgress(old => old && { done, total: files.length })
         }

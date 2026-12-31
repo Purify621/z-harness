@@ -1,7 +1,7 @@
 /** Transient success/failure toast for Skills & MCP actions (no layout shift). */
 
 import { useCallback, useState, type ReactElement } from 'react'
-import { StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** One flash message, keyed so the same text can show again. */
 export interface Feedback {

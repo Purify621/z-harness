@@ -125,7 +125,7 @@ describe('profile patch CRUD', () => {
   })
 
   it('treats a create request that omits id as a create (raw JSON cast)', () => {
-    const raw = { serverName: 'probe', transport: 'stdio', command: 'node' } as unknown as McpInput
+    const raw: McpInput = { serverName: 'probe', transport: 'stdio', command: 'node' }
     expect(validateMcpInput(raw)).toBeNull()
     const id = upsertMcp(profile, raw)
     expect(id).toBe('mcp-probe')
@@ -169,7 +169,7 @@ describe('corrupt patch file', () => {
 })
 
 describe('global patch layer (GitHub issue #2)', () => {
-  const cleanHome = (): void => rmSync(join(home, 'cordis.patch.yml'), { force: true })
+  const cleanHome = (): void => { rmSync(join(home, 'cordis.patch.yml'), { force: true }) }
 
   it('merges both layers, global first, and flags shadowed profile rows', () => {
     cleanHome()

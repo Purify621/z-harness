@@ -1,8 +1,15 @@
 /** HTTP helpers: JSON body reading, same-origin check, JSON responses. */
 
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import { HarnessError } from '@deepseek-ai/dsh-error'
+import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http'
 
 /** Default body bound; skill bodies live here. */
+/** Headers and socket metadata used by origin checks. */
+export interface OriginRequest {
+  headers: IncomingHttpHeaders
+  socket: { remoteAddress?: string | undefined }
+}
+
 export const DEFAULT_BODY_LIMIT = 1024 * 1024
 
 /** Read and JSON-parse a request body, bounded by `maxBytes` (default 1 MiB;
@@ -10,10 +17,11 @@ export const DEFAULT_BODY_LIMIT = 1024 * 1024
 export async function readJsonBody(request: IncomingMessage, maxBytes: number = DEFAULT_BODY_LIMIT): Promise<unknown> {
   const chunks: Buffer[] = []
   let received = 0
-  for await (const chunk of request) {
-    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+  for await (const chunk of request as AsyncIterable<unknown>) {
+    if (typeof chunk !== 'string' && !(chunk instanceof Uint8Array)) throw new HarnessError('invalid request body chunk', 'INVALID_BODY')
+    const buffer = Buffer.from(chunk)
     received += buffer.length
-    if (received > maxBytes) throw new Error('request body too large')
+    if (received > maxBytes) throw new HarnessError('request body too large', 'BODY_TOO_LARGE')
     chunks.push(buffer)
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'))
@@ -32,7 +40,7 @@ function isLoopbackHost(host: string): boolean {
  * loopback Host, the shell's cookie, and no proxy trace. Browsers always
  * attach Origin to POSTs, so no page can produce this shape.
  */
-export function desktopForwarded(request: IncomingMessage): boolean {
+export function desktopForwarded(request: OriginRequest): boolean {
   const site = request.headers['sec-fetch-site']
   if (site !== undefined && site !== 'same-origin') return false
   if (request.headers.forwarded !== undefined
@@ -51,12 +59,12 @@ export function desktopForwarded(request: IncomingMessage): boolean {
  * local peer for reads): cross-site pages, `Origin: null` sandboxes, and
  * DNS-rebinding host names stay rejected.
  */
-export function sameOrigin(request: IncomingMessage): boolean {
+export function sameOrigin(request: OriginRequest): boolean {
   return browserOriginMatches(request)
 }
 
 /** Validate a browser's origin or official desktop-forwarded channel. */
-export function browserOriginMatches(request: IncomingMessage): boolean {
+export function browserOriginMatches(request: OriginRequest): boolean {
   const origin = request.headers.origin
   const host = request.headers.host
   if (host === undefined) return false

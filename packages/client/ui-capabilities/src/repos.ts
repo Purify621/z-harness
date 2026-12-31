@@ -8,6 +8,7 @@
  * provider.
  */
 
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { removeTree } from './rmtree.ts'
@@ -39,18 +40,22 @@ export function parseGitHubSource(input: string): GitHubSource | null {
   let ref: string | undefined
   let match = GITHUB_URL_RE.exec(trimmed)
   if (match !== null) {
-    if (match[1] === undefined || match[2] === undefined) return null
+    const ownerCapture = match.at(1)
+    const repoCapture = match.at(2)
+    if (ownerCapture === undefined || repoCapture === undefined) return null
     // Capture order: owner, repo, /tree/<ref>, #<ref>.
-    const treeRef = match[3] !== undefined ? match[3] : undefined
-    const hashRef = match[4] !== undefined ? match[4] : undefined
-    owner = match[1]
-    repo = match[2]
+    const treeRef = match.at(3)
+    const hashRef = match.at(4)
+    owner = ownerCapture
+    repo = repoCapture
     ref = treeRef ?? hashRef
   } else {
     match = GITHUB_SHORT_RE.exec(trimmed)
-    if (match?.[1] === undefined || match[2] === undefined) return null
-    owner = match[1]
-    repo = match[2]
+    const ownerCapture = match?.at(1)
+    const repoCapture = match?.at(2)
+    if (ownerCapture === undefined || repoCapture === undefined) return null
+    owner = ownerCapture
+    repo = repoCapture
     ref = undefined
   }
   // `owner/repo/tree/<ref>` may URL-encode slashes in the ref — keep as-is;
@@ -94,8 +99,9 @@ function holdsSkills(dir: string): boolean {
     const child = join(dir, name)
     try {
       if (statSync(child).isDirectory() && existsSync(join(child, 'SKILL.md'))) return true
-    } catch {
+    } catch (error) {
       // racing deletion or unreadable entry: ignore
+      void error
     }
   }
   return false
@@ -133,14 +139,18 @@ export function detectSkillRoots(checkout: string): DetectedRoots {
 }
 
 /** Register a local directory as a skill repository. */
-export async function addLocalRepo(path: string, dshHome?: string): Promise<SkillRootEntry> {
+export function addLocalRepo(path: string, dshHome?: string): Promise<SkillRootEntry> {
+  return new Promise((resolve) => { resolve(registerLocalRepo(path, dshHome)) })
+}
+
+function registerLocalRepo(path: string, dshHome?: string): SkillRootEntry {
   const resolved = resolve(path.trim().replace(/^"|"$/g, ''))
   if (!existsSync(resolved) || !statSync(resolved).isDirectory()) {
-    throw new Error(`not a directory: ${resolved}`)
+    throw new HarnessError(`not a directory: ${resolved}`, 'INVALID_REPOSITORY_PATH')
   }
   const detected = detectSkillRoots(resolved)
   if (!detected.single && detected.roots.length === 0) {
-    throw new Error('no SKILL.md found under that path (expected a skill folder or a folder of skill folders)')
+    throw new HarnessError('no SKILL.md found under that path (expected a skill folder or a folder of skill folders)', 'SKILLS_NOT_FOUND')
   }
   if (detected.single) {
     // One skill living at the given path: the provider scans a ROOT, so wrap
@@ -153,7 +163,7 @@ export async function addLocalRepo(path: string, dshHome?: string): Promise<Skil
       symlinkSync(resolved, join(material, 'skill'), process.platform === 'win32' ? 'junction' : 'dir')
     } catch {
       removeTree(material)
-      throw new Error('single-skill local folders need a directory link; try adding their parent folder instead')
+      throw new HarnessError('single-skill local folders need a directory link; try adding their parent folder instead', 'REPOSITORY_LINK_FAILED')
     }
     return addSkillRoot({ id, kind: 'local', label: basename(resolved), path: resolved, roots: [material], materialDir: material }, dshHome)
   }
@@ -169,15 +179,15 @@ export async function addGitRepo(
   options: { dshHome?: string; fetcher?: typeof fetch } = {},
 ): Promise<SkillRootEntry> {
   const source = parseGitHubSource(url)
-  if (source === null) throw new Error('expected a GitHub repository URL or owner/repo')
+  if (source === null) throw new HarnessError('expected a GitHub repository URL or owner/repo', 'INVALID_REPOSITORY_URL')
   const existing = findRootByUrl(source.label, options.dshHome)
-  if (existing !== undefined) throw new Error(`${source.label} is already registered`)
+  if (existing !== undefined) throw new HarnessError(`${source.label} is already registered`, 'REPOSITORY_ALREADY_REGISTERED')
 
   const doFetch = options.fetcher ?? fetch
   const response = await doFetch(source.tarballUrl, { signal: AbortSignal.timeout(60_000) })
-  if (!response.ok) throw new Error(`download failed (HTTP ${response.status}) for ${source.tarballUrl}`)
+  if (!response.ok) throw new HarnessError(`download failed (HTTP ${response.status}) for ${source.tarballUrl}`, 'REPOSITORY_DOWNLOAD_FAILED')
   const archive = Buffer.from(await response.arrayBuffer())
-  if (archive.byteLength > TARBALL_MAX_BYTES) throw new Error('repository tarball too large')
+  if (archive.byteLength > TARBALL_MAX_BYTES) throw new HarnessError('repository tarball too large', 'REPOSITORY_ARCHIVE_TOO_LARGE')
 
   const id = newEntryId('git')
   const material = materialDirFor(id, options.dshHome)
@@ -188,7 +198,7 @@ export async function addGitRepo(
     extractTarGz(archive, checkout, { stripComponents: 1 })
     const detected = detectSkillRoots(checkout)
     if (!detected.single && detected.roots.length === 0) {
-      throw new Error('no SKILL.md found in that repository')
+      throw new HarnessError('no SKILL.md found in that repository', 'SKILLS_NOT_FOUND')
     }
     // A single-skill repo is discovered through the material dir itself; a
     // collection registers the checkout (plus nested collection wrappers).

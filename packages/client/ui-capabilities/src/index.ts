@@ -6,6 +6,7 @@
  * repositories from the plugin state file, and remount whenever those
  * change — the catalog follows without a dsh restart. */
 
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { Context } from '@deepseek-ai/cordis'
 import { apply as applyFilesystemSkills, Config as filesystemSkillsConfig, inject as filesystemSkillsInject, name as filesystemSkillsName } from '@deepseek-ai/dsh-skill-filesystem'
 import { existsSync } from 'node:fs'
@@ -20,8 +21,6 @@ import { packagedSkillsDir } from './skills.ts'
 import type { CapabilitiesHost } from './types.ts'
 
 export const name = '@deepseek-ai/dsh-client-ui-capabilities'
-
-export { packagedSkillsDir }
 
 /** Optional cordis.yml configuration; profile defaults to the booted one. */
 export interface Config {
@@ -44,6 +43,19 @@ interface PluginFiber {
   dispose(): Promise<void>
 }
 
+function isCapabilitiesHost(value: unknown): value is CapabilitiesHost {
+  if (typeof value !== 'object' || value === null || !('bail' in value) || typeof value.bail !== 'function'
+      || !('webServer' in value) || !('skills' in value)) return false
+  const web = value.webServer
+  const skills = value.skills
+  return typeof web === 'object' && web !== null && 'register' in web && typeof web.register === 'function'
+    && typeof skills === 'object' && skills !== null
+    && 'list' in skills && typeof skills.list === 'function'
+    && 'get' in skills && typeof skills.get === 'function'
+    && 'catalogDescription' in skills && typeof skills.catalogDescription === 'function'
+    && 'registerDisabledFiles' in skills && typeof skills.registerDisabledFiles === 'function'
+}
+
 export function apply(ctx: Context, config?: Config): void {
   // The desktop host never puts --profile on argv; prefer the profile the
   // module physically runs from (pnpm resolves installs under
@@ -56,9 +68,10 @@ export function apply(ctx: Context, config?: Config): void {
     ? profileDir(profile)
     : active.profileDirPath
   const brand = process.env.DSH_ZJH_BRAND_ROOT ?? fileURLToPath(new URL('../../../../brand/', import.meta.url))
-  if (config?.product && !existsSync(brand)) throw new Error('product capabilities require brand root: ' + brand)
+  if (config?.product && !existsSync(brand)) throw new HarnessError('product capabilities require brand root: ' + brand, 'BRAND_ROOT_MISSING')
   const product = config?.product ? loadProduct(brand) : undefined
   ctx.inject(['webServer', 'skills'], (hostCtx: Context) => {
+    if (!isCapabilitiesHost(hostCtx)) throw new HarnessError('capabilities host services are unavailable', 'INVALID_CAPABILITIES_HOST')
     // The web bundle disables the host-plane `skill-filesystem` row on
     // purpose (presets own per-session discovery). This manager mounts its
     // own host-plane provider as a CHILD of this plugin: it dies with us,
@@ -79,6 +92,7 @@ export function apply(ctx: Context, config?: Config): void {
     const servers = product && productServers(hostCtx, product, profileDirPath, dshHomeDir())
     let providerFiber: PluginFiber | undefined
     let disposed = false
+    const isDisposed = (): boolean => disposed
     ctx.effect(() => {
       const disposer = (): void => { disposed = true }
       let chain: Promise<void> = Promise.resolve()
@@ -86,13 +100,13 @@ export function apply(ctx: Context, config?: Config): void {
         // Serialize remounts; concurrent add/remove requests must not
         // interleave dispose and re-plugin on the same provider.
         chain = chain.then(async () => {
-          if (disposed) return
+          if (isDisposed()) return
           if (providerFiber !== undefined) {
             const old = providerFiber
             providerFiber = undefined
-            try { await old.dispose() } catch { /* unloading raced us */ }
+            try { await old.dispose() } catch (error) { /* unloading raced us */ void error }
           }
-          if (disposed) return
+          if (isDisposed()) return
           const roots = [
             packagedSkillsDir(),
             ...(product?.roots ?? []),
@@ -100,8 +114,9 @@ export function apply(ctx: Context, config?: Config): void {
             ...agentSkillMountRoots(),
           ].filter(dir => existsSync(dir))
           try {
-            providerFiber = hostCtx.plugin(filesystemSkillsPlugin, roots.length > 0 ? { customSkillDirs: roots } : {}) as PluginFiber
-          } catch {
+            providerFiber = hostCtx.plugin(filesystemSkillsPlugin, roots.length > 0 ? { customSkillDirs: roots } : {})
+          } catch (error) {
+            void error
             // Context already disposed: nothing left to mount for.
           }
         })
@@ -111,7 +126,7 @@ export function apply(ctx: Context, config?: Config): void {
       void remountProvider()
 
       ctx.effect(
-        () => mountCapabilitiesRoutes(hostCtx as unknown as CapabilitiesHost, {
+        () => mountCapabilitiesRoutes(hostCtx, {
           profileDirPath,
           dshHomePath: dshHomeDir(),
           remountProvider,

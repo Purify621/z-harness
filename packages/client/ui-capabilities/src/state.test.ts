@@ -6,7 +6,7 @@ import { addSkillRoot, findRootByUrl, loadState, materialDirFor, newEntryId, rem
 import { removeTree } from './rmtree.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-caps-state-'))
-afterAll(() => rmSync(root, { recursive: true, force: true }))
+afterAll(() => { rmSync(root, { recursive: true, force: true }) })
 
 describe('state round-trip', () => {
   it('returns empty for missing and corrupt files', () => {

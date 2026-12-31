@@ -1,5 +1,6 @@
 /** COS version probes for the product desktop, using the ordinary update state vocabulary. */
 
+import { CosError } from './cos-error.ts'
 import type { DesktopUpdateState } from './ipc.ts'
 import { downloadZhijieInstaller, findZhijieUpdate, type ZhijieRelease } from './cos-desktop-update.ts'
 
@@ -123,7 +124,7 @@ export class CosDesktopUpdateSession {
     this.note({ phase: 'downloading', version, percent: 0 })
     try {
       const token = await this.deps.readToken()
-      if (token === undefined || token === '') throw new Error('请先登录后再检查更新。')
+      if (token === undefined || token === '') throw new CosError('请先登录后再检查更新。', 'COS_SESSION_UNAVAILABLE')
       const origin = await this.deps.readOrigin()
       let shown = -1
       const onProgress = (received: number, total: number | undefined): void => {

@@ -115,7 +115,7 @@ Generic-file bytes have one canonical object at `<DSH_HOME>/attachments/v1/file-
 <a id="further-exploration"></a>
 ## Further Exploration
 
-`importLocalAttachment` copies one caller-authorized historical file or normalized image after digest verification. It leaves existing private objects and the legacy directory intact.
+`importLocalAttachment` from `@deepseek-ai/dsh-attachment-local/migration` copies one caller-authorized historical file or normalized image after digest verification. It leaves existing private objects and the legacy directory intact.
 
 For the full service contract and payload types, read the subsystem reference; for the capability this storage backs, read the seam package.
 

@@ -71,6 +71,7 @@ kind: "package-group"
 | [`ui-goal/`](ui-goal/README.zh.md) | 展示与管理当前目标 | — |
 | [`ui-home-prompts/`](ui-home-prompts/README.zh.md) | 在智界首页预览和填入任务示例 | — |
 | [`ui-material-library/`](ui-material-library/README.zh.md) | 按账号管理本机文件引用、对话附件和正式交付成果 | — |
+| [`ui-capabilities/`](ui-capabilities/README.zh.md) | 在产品设置页管理技能和 MCP 服务 | — |
 | [`ui-trajectory/`](ui-trajectory/README.zh.md) | 提供 agent（智能体）活动的其他视图 | — |
 | [`commands/`](commands/README.zh.md) | 定义插件注册客户端命令和装饰宿主命令的方式 | `ctx.commandUi`（服务定义） |
 | [`ui-commands/`](ui-commands/README.zh.md) | 按会话提供命令发现、派发和弹窗 | `ctx.commandUi`（服务提供方） |

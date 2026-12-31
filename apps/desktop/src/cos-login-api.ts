@@ -1,7 +1,9 @@
+import { CosError } from './cos-error.ts'
+
 /** The user closed the login window. Callers exit without a diagnostic report. */
-export class CosLoginCancelled extends Error {
+export class CosLoginCancelled extends CosError {
   constructor() {
-    super('COS login cancelled')
+    super('COS login cancelled', 'COS_LOGIN_CANCELLED')
     this.name = 'CosLoginCancelled'
   }
 }
