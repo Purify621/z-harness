@@ -159,44 +159,9 @@ export function apply(ctx: CapabilitiesClientContext): void {
 }
 
 
-/** One skill inside a market repository's inventory, as the browser sees it. */
-export interface MarketSkillItemView {
-  name: string
-  description?: string
-  descriptionZh?: string
-}
-
-/** One skills-market repository as the browser sees it. */
-export interface MarketRepoView {
-  id: string
-  name: string
-  nameZh?: string
-  description: string
-  descriptionZh?: string
-  detail?: string
-  detailZh?: string
-  url: string
-  homepage?: string
-  skillCount?: number
-  skills?: MarketSkillItemView[]
-}
-
-/** One MCP-market server as the browser sees it. */
-export interface MarketServerView {
-  id: string
-  name: string
-  nameZh?: string
-  description: string
-  descriptionZh?: string
-  transport: 'stdio' | 'streamable-http'
-  command?: string
-  args?: string[]
-  envKeys?: string[]
-  url?: string
-  homepage: string
-  category?: string
-  runtime?: string
-  tools?: string[]
-  detail?: string
-  detailZh?: string
-}
+/** Browser aliases for the shared market records. */
+export type {
+  MarketSkillItem as MarketSkillItemView,
+  MarketSkillRepo as MarketRepoView,
+  MarketMcpServer as MarketServerView,
+} from '../market-types.ts'

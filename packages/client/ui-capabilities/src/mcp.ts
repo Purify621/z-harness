@@ -89,7 +89,15 @@ export interface McpListResult {
 }
 
 /** Write request for one server row (id empty = create). */
-export type McpInput = Omit<McpRow, 'disabled'> & { disabled?: boolean }
+export type McpInput = Omit<McpRow, 'disabled' | 'command' | 'args' | 'env' | 'cwd' | 'url' | 'headers'> & {
+  disabled?: boolean
+  command?: string | undefined
+  args?: string[] | undefined
+  env?: Record<string, string> | undefined
+  cwd?: string | undefined
+  url?: string | undefined
+  headers?: Record<string, string> | undefined
+}
 
 /**
  * Refuse to touch a patch file the parser could not fully read. parseDocument
@@ -99,8 +107,9 @@ export type McpInput = Omit<McpRow, 'disabled'> & { disabled?: boolean }
  * say what is actually wrong and which file to fix.
  */
 function assertPatchParses(path: string, doc: Document): void {
-  if (doc.errors.length === 0) return
-  const at = String(doc.errors[0].message).split('\n', 1)[0]
+  const first = doc.errors[0]
+  if (first === undefined) return
+  const at = String(first.message).split('\n', 1)[0]
   const total = doc.errors.length > 1 ? `, +${doc.errors.length - 1} more` : ''
   throw new Error(
     `配置文件 ${path} 存在 YAML 语法错误（${at}${total}），未写入任何内容，请修复该文件后重试`
@@ -158,7 +167,8 @@ function mcpRowItems(doc: Document): { node: YAMLMap; list?: YAMLSeq<YAMLMap> }[
   for (const item of rowSeq(doc).items ?? []) {
     if (item.get('name') === MCP_PLUGIN) found.push({ node: item })
     const list = insertListOf(item)
-    for (const row of list?.items ?? []) {
+    if (list === undefined) continue
+    for (const row of list.items) {
       if (row.get('name') === MCP_PLUGIN) found.push({ node: row, list })
     }
   }

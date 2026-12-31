@@ -19,7 +19,7 @@ import { openSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import type { IncomingMessage } from 'node:http'
-import { desktopForwarded } from './http.ts'
+import { browserOriginMatches } from './http.ts'
 
 /** The boot invocation to replay: entry from argv, execArgv preserved. */
 export function dshLaunch(argv: readonly string[] = process.argv, execArgv: readonly string[] = process.execArgv): {
@@ -80,16 +80,7 @@ export function trustedRestartRequest(request: IncomingMessage, socketAddress?: 
   if (request.headers.forwarded !== undefined
     || request.headers['x-forwarded-for'] !== undefined
     || request.headers['x-real-ip'] !== undefined) return false
-  const origin = request.headers.origin
-  const host = request.headers.host
-  if (host === undefined) return false
-  if (origin === undefined) return desktopForwarded(request)
-  try {
-    const parsed = new URL(origin)
-    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.host === host
-  } catch {
-    return false
-  }
+  return browserOriginMatches(request)
 }
 
 /** Restart ownership: the desktop shell supervises the sidecar and restarts it. */

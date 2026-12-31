@@ -18,10 +18,10 @@ export interface ImportedServer {
   name: string
   transport: McpTransport
   command?: string
-  args?: string[]
-  env?: Record<string, string>
+  args?: string[] | undefined
+  env?: Record<string, string> | undefined
   url?: string
-  headers?: Record<string, string>
+  headers?: Record<string, string> | undefined
 }
 
 /** Keep only string-valued entries of a record (configs may hold numbers). */
@@ -88,48 +88,54 @@ export function scanClaudeMcp(home: string = homedir()): ImportedServer[] {
   return out
 }
 
+/** Read a Claude-shaped configuration table without treating a missing or malformed file as fatal. */
+function readMcpServerTable(file: string): object | null {
+  if (!existsSync(file)) return null
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as { mcpServers?: unknown }
+    return typeof parsed.mcpServers === 'object' ? parsed.mcpServers : null
+  } catch {
+    return null
+  }
+}
+
 /** MCP servers from Cursor's ~/.cursor/mcp.json (mcpServers, Claude-shaped). */
 export function scanCursorMcp(home: string = homedir()): ImportedServer[] {
   const file = join(home, '.cursor', 'mcp.json')
-  if (!existsSync(file)) return []
-  let parsed: { mcpServers?: unknown }
-  try {
-    parsed = JSON.parse(readFileSync(file, 'utf8')) as { mcpServers?: unknown }
-  } catch {
-    return []
-  }
-  if (typeof parsed.mcpServers !== 'object' || parsed.mcpServers === null) return []
+  const table = readMcpServerTable(file)
+  if (table === null) return []
   const out: ImportedServer[] = []
-  for (const [name, entry] of Object.entries(parsed.mcpServers)) {
+  for (const [name, entry] of Object.entries(table)) {
     const mapped = mapMcpServersEntry('cursor', name, entry)
     if (mapped !== null) out.push(mapped)
   }
   return out
 }
 
+/** Map command-based agent records with their shared stdio shape. */
+function commandServer(agent: ImportedServer['agent'], name: string, record: Record<string, unknown>): ImportedServer | undefined {
+  if (typeof record.command !== 'string' || record.command === '') return undefined
+  return {
+    agent, name, transport: 'stdio',
+    command: record.command,
+    args: stringArray(record.args),
+    env: stringEntries(record.env),
+  }
+}
+
 /** MCP servers from Gemini CLI's ~/.gemini/settings.json (mcpServers; httpUrl
  *  keys map to streamable-http, plain `url` marks SSE and is skipped). */
 export function scanGeminiMcp(home: string = homedir()): ImportedServer[] {
   const file = join(home, '.gemini', 'settings.json')
-  if (!existsSync(file)) return []
-  let parsed: { mcpServers?: unknown }
-  try {
-    parsed = JSON.parse(readFileSync(file, 'utf8')) as { mcpServers?: unknown }
-  } catch {
-    return []
-  }
-  if (typeof parsed.mcpServers !== 'object' || parsed.mcpServers === null) return []
+  const table = readMcpServerTable(file)
+  if (table === null) return []
   const out: ImportedServer[] = []
-  for (const [name, entry] of Object.entries(parsed.mcpServers)) {
+  for (const [name, entry] of Object.entries(table)) {
     if (typeof entry !== 'object' || entry === null) continue
     const record = entry as Record<string, unknown>
-    if (typeof record.command === 'string' && record.command !== '') {
-      out.push({
-        agent: 'gemini', name, transport: 'stdio',
-        command: record.command,
-        args: stringArray(record.args),
-        env: stringEntries(record.env),
-      })
+    const command = commandServer('gemini', name, record)
+    if (command !== undefined) {
+      out.push(command)
     } else if (typeof record.httpUrl === 'string' && record.httpUrl !== '') {
       out.push({ agent: 'gemini', name, transport: 'streamable-http', url: record.httpUrl })
     }
@@ -154,13 +160,9 @@ export function scanCodexMcp(home: string = homedir()): ImportedServer[] {
   for (const [name, entry] of Object.entries(table)) {
     if (typeof entry !== 'object' || entry === null) continue
     const record = entry as Record<string, unknown>
-    if (typeof record.command === 'string' && record.command !== '') {
-      out.push({
-        agent: 'codex', name, transport: 'stdio',
-        command: record.command,
-        args: stringArray(record.args),
-        env: stringEntries(record.env),
-      })
+    const command = commandServer('codex', name, record)
+    if (command !== undefined) {
+      out.push(command)
     } else if (typeof record.url === 'string' && record.url !== '') {
       out.push({ agent: 'codex', name, transport: 'streamable-http', url: record.url })
     }

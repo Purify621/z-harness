@@ -114,6 +114,20 @@ export function importGroups(items: ImportItem[]): Array<{
   }))
 }
 
+/** Convert editable transport fields to the normalized configuration shared by save and preview. */
+function editorTransportFields(editor: EditorState) {
+  return editor.transport === 'stdio'
+    ? {
+      command: editor.command.trim(),
+      args: editor.args.split(/\r?\n/).map(line => line.trim()).filter(line => line !== ''),
+      env: parsePairs(editor.env, '='),
+    }
+    : {
+      url: editor.url.trim(),
+      headers: parsePairs(editor.headers, ':'),
+    }
+}
+
 /** KEY=VALUE / KEY: VALUE lines to a map. */
 function parsePairs(text: string, separator: ':' | '='): Record<string, string> {
   const map: Record<string, string> = {}
@@ -582,16 +596,7 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
         scope: editor.scope,
         serverName: editor.serverName.trim(),
         transport: editor.transport,
-        ...(editor.transport === 'stdio'
-          ? {
-            command: editor.command.trim(),
-            args: editor.args.split(/\r?\n/).map(line => line.trim()).filter(line => line !== ''),
-            env: parsePairs(editor.env, '='),
-          }
-          : {
-            url: editor.url.trim(),
-            headers: parsePairs(editor.headers, ':'),
-          }),
+        ...editorTransportFields(editor),
       })
       setEditor(null)
       const applied = result.applied === true
@@ -604,10 +609,10 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
     }
   }, [editor, injected, reloadList, show, t])
 
-  const doToggle = useCallback(async (row: McpRow): Promise<void> => {
+  const applyRowMutation = useCallback(async (operation: () => Promise<{ applied?: boolean }>): Promise<void> => {
     setBusy(true)
     try {
-      const result = await injected.toggle(row.id, !row.disabled, row.scope)
+      const result = await operation()
       const applied = result.applied === true
       show(true, applied ? t('appliedLive') : t('restartNeeded'))
       reloadList(!applied)
@@ -616,23 +621,20 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
     } finally {
       setBusy(false)
     }
-  }, [injected, reloadList, show, t])
+  }, [reloadList, show, t])
+
+  const doToggle = useCallback(async (row: McpRow): Promise<void> => {
+    await applyRowMutation(() => injected.toggle(row.id, !row.disabled, row.scope))
+  }, [injected, applyRowMutation])
 
   const doRemove = useCallback(async (): Promise<void> => {
     if (confirmRow === null) return
-    setBusy(true)
     try {
-      const result = await injected.remove(confirmRow.id, confirmRow.scope)
-      const applied = result.applied === true
-      show(true, applied ? t('appliedLive') : t('restartNeeded'))
-      reloadList(!applied)
-    } catch (error) {
-      show(false, `${t('failed')}: ${String(error instanceof Error ? error.message : error)}`)
+      await applyRowMutation(() => injected.remove(confirmRow.id, confirmRow.scope))
     } finally {
-      setBusy(false)
       setConfirmRow(null)
     }
-  }, [confirmRow, injected, reloadList, show, t])
+  }, [confirmRow, injected, applyRowMutation])
 
   /** Retry one failed or backing-off row without locking the rest of the list. */
   const retry = useCallback(async (row: McpRow): Promise<void> => {
@@ -658,19 +660,9 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
 
   /** Duplicate the row into the other patch layer (ids dedupe server-side). */
   const doCopy = useCallback(async (row: McpRow): Promise<void> => {
-    setBusy(true)
-    try {
-      const toScope: McpScope = row.scope === 'global' ? 'profile' : 'global'
-      const result = await injected.copy(row.id, row.scope, toScope)
-      const applied = result.applied === true
-      show(true, applied ? t('appliedLive') : t('restartNeeded'))
-      reloadList(!applied)
-    } catch (error) {
-      show(false, `${t('failed')}: ${String(error instanceof Error ? error.message : error)}`)
-    } finally {
-      setBusy(false)
-    }
-  }, [injected, reloadList, show, t])
+    const toScope: McpScope = row.scope === 'global' ? 'profile' : 'global'
+    await applyRowMutation(() => injected.copy(row.id, row.scope, toScope))
+  }, [injected, applyRowMutation])
 
   const doRestart = useCallback((): void => {
     setRestartConfirm(false)
@@ -1028,16 +1020,7 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
                   <pre className="dpc-code">{mcpRowYaml({
                     serverName: editor.serverName,
                     transport: editor.transport,
-                    ...(editor.transport === 'stdio'
-                      ? {
-                        command: editor.command.trim(),
-                        args: editor.args.split(/\r?\n/).map(line => line.trim()).filter(line => line !== ''),
-                        env: parsePairs(editor.env, '='),
-                      }
-                      : {
-                        url: editor.url.trim(),
-                        headers: parsePairs(editor.headers, ':'),
-                      }),
+                    ...editorTransportFields(editor),
                   })}</pre>
                   <p className="dpc-formatHint">{t('formatJsonHint')}</p>
                   <pre className="dpc-code">{mcpJsonExample(editor.transport)}</pre>

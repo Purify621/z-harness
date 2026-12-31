@@ -33,8 +33,6 @@
     "packages/client/*/src/css-modules.d.ts",
     "packages/computer-use/*/src/css-modules.d.ts",
     "packages/experimental/*/src/css-modules.d.ts",
-    // The standalone capabilities bundle has no client project reference.
-    "packages/client/ui-capabilities/src/client/**/*",
     "packages/client/*/tests/**/*.ts",
     "packages/client/*/tests/**/*.tsx",
     "benchmarks/**/*.client.ts",
@@ -58,6 +56,7 @@
     "packages/client/*/tests/**/*.host.ts"
   ],
   "references": [
+    { "path": "./packages/client/ui-capabilities/tsconfig.client.json" },
     { "path": "./packages/computer-use/app-cast/tsconfig.client.json" },
     { "path": "./packages/computer-use/cua-animations/tsconfig.client.json" },
     { "path": "./packages/client/ui-action-cards" },

@@ -7,11 +7,16 @@
  */
 
 import { existsSync, statSync } from 'node:fs'
-import { basename } from 'node:path'
+import { basename, win32 } from 'node:path'
 import type { CapabilitiesHost, WorkspaceView } from './types.ts'
 
 interface WorkspaceRegistryLike {
   list?: () => Iterable<unknown>
+}
+
+/** Registry rows can contain Windows paths while the host runs on POSIX. */
+function workspaceBasename(path: string): string {
+  return /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\') ? win32.basename(path) : basename(path)
 }
 
 /** Enumerate registered workspaces; `supported:false` hides the picker. */
@@ -44,7 +49,7 @@ export function listWorkspaces(host: CapabilitiesHost): { supported: boolean; it
     }
     items.push({
       id: typeof record.id === 'string' && record.id !== '' ? record.id : path,
-      title: typeof record.title === 'string' && record.title.trim() !== '' ? record.title : basename(path),
+      title: typeof record.title === 'string' && record.title.trim() !== '' ? record.title : workspaceBasename(path),
       path,
       available,
     })

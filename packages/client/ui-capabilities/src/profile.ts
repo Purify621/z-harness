@@ -6,7 +6,8 @@ import { basename, dirname, join } from 'node:path'
 /** Profile that boots this UI: `--profile <name>` on the CLI invocation. */
 export function argvProfile(argv: readonly string[] = process.argv): string | undefined {
   const flag = argv.indexOf('--profile')
-  if (flag !== -1 && flag + 1 < argv.length && !argv[flag + 1].startsWith('-')) return argv[flag + 1]
+  const value = flag === -1 ? undefined : argv[flag + 1]
+  if (value !== undefined && !value.startsWith('-')) return value
   return undefined
 }
 

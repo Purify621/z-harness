@@ -44,6 +44,15 @@ describe('listWorkspaces', () => {
     expect(listing.items[1].title).toBe('beta')
   })
 
+  it('derives a display name for drive-letter, UNC, and POSIX registry paths', () => {
+    const list = () => [
+      { path: 'D:\\work\\beta' },
+      { path: '\\\\server\\share\\project' },
+      { path: '/home/user/project-linux' },
+    ]
+    expect(listWorkspaces(hostWith({ list })).items.map(row => row.title)).toEqual(['beta', 'project', 'project-linux'])
+  })
+
   it('marks missing directories unavailable and dedupes by path', () => {
     const registry = {
       list: () => [

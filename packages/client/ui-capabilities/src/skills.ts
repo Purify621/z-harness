@@ -22,7 +22,7 @@ export const SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 export interface SkillInput {
   name: string
   description: string
-  whenToUse?: string
+  whenToUse?: string | undefined
   modelInvocable: boolean
   userInvocable: boolean
   content: string
@@ -159,9 +159,10 @@ export function deleteSkill(name: string, dshHome?: string): boolean {
 export function updateSkillFile(file: string, input: SkillInput): void {
   const text = readFileSync(file, 'utf8')
   const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)
-  if (match === null) throw new Error('skill file has no frontmatter block')
+  const frontmatter = match?.[1]
+  if (frontmatter === undefined) throw new Error('skill file has no frontmatter block')
   const newline = text.includes('\r\n---') ? '\r\n' : '\n'
-  const lines = match[1].split(/\r?\n/)
+  const lines = frontmatter.split(/\r?\n/)
   const kept = lines.filter(line => !/^(name|description|whenToUse|disable-model-invocation|user-invocable):/.test(line))
   const head = [`name: ${input.name}`, `description: ${quote(input.description)}`]
   if (input.whenToUse !== undefined && input.whenToUse !== '') head.push(`whenToUse: ${quote(input.whenToUse)}`)

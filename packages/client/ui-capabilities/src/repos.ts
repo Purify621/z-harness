@@ -18,7 +18,7 @@ import { extractTarGz } from './tar.ts'
 export interface GitHubSource {
   owner: string
   repo: string
-  ref?: string
+  ref?: string | undefined
   /** `owner/repo`, the display label and dedupe key. */
   label: string
   tarballUrl: string
@@ -39,6 +39,7 @@ export function parseGitHubSource(input: string): GitHubSource | null {
   let ref: string | undefined
   let match = GITHUB_URL_RE.exec(trimmed)
   if (match !== null) {
+    if (match[1] === undefined || match[2] === undefined) return null
     // Capture order: owner, repo, /tree/<ref>, #<ref>.
     const treeRef = match[3] !== undefined ? match[3] : undefined
     const hashRef = match[4] !== undefined ? match[4] : undefined
@@ -47,8 +48,9 @@ export function parseGitHubSource(input: string): GitHubSource | null {
     ref = treeRef ?? hashRef
   } else {
     match = GITHUB_SHORT_RE.exec(trimmed)
-    if (match === null) return null
-    ;[, owner, repo] = match
+    if (match?.[1] === undefined || match[2] === undefined) return null
+    owner = match[1]
+    repo = match[2]
     ref = undefined
   }
   // `owner/repo/tree/<ref>` may URL-encode slashes in the ref — keep as-is;

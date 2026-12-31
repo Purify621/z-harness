@@ -308,6 +308,23 @@ describe('dsh family version coherence', () => {
 })
 
 describe('package payload constraints', () => {
+
+  it.each([
+    ['packages/client/ui-brand-zharness', ['cordis.patch.yml', 'cordis.product.patch.yml', 'lib/assets']],
+    ['packages/client/ui-capabilities', ['skills', 'market', 'cordis.patch.yml', 'locale/*.json']],
+  ] as const)('requires product runtime payloads and truthful repository provenance: %s', (dir, resources) => {
+    const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
+    expect(checkWorkspaceManifest({ dir, manifest })).toEqual([])
+    for (const resource of resources) {
+      expect(checkWorkspaceManifest({ dir, manifest: { ...manifest, files: manifest.files!.filter(file => file !== resource) } }))
+        .toContainEqual(expect.stringContaining('package.json files must be'))
+    }
+    expect(checkWorkspaceManifest({ dir, manifest: {
+      ...manifest,
+      repository: { ...manifest.repository, url: 'git+https://github.com/deepseek-ai/deepseek-harness.git' },
+    } })).toContainEqual(expect.stringContaining('release member repository must use git+https://github.com/Purify621/z-harness.git'))
+  })
+
   it.each(['generator', 'api-extractor'])('accepts the standard NPM manifest for Typert %s', (name) => {
     const dir = `packages/typert/${name}`
     const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']

@@ -46,10 +46,11 @@ export function toKebab(raw: string): string | null {
 /** The `name:` field of a SKILL.md frontmatter block, unquoted. */
 export function frontmatterName(text: string): string | undefined {
   const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)
-  if (match === null) return undefined
-  for (const line of match[1].split(/\r?\n/)) {
+  const frontmatter = match?.[1]
+  if (frontmatter === undefined) return undefined
+  for (const line of frontmatter.split(/\r?\n/)) {
     const field = /^name:\s*(.+?)\s*$/.exec(line)
-    if (field !== null) return field[1].replace(/^["']|["']$/g, '')
+    if (field?.[1] !== undefined) return field[1].replace(/^["']|["']$/g, '')
   }
   return undefined
 }
@@ -230,7 +231,7 @@ export function stageZip(base64: string, dshHome?: string): { root: string; cont
   const names = Object.keys(entries)
   if (names.length > ZIP_MAX_ENTRIES) throw new Error(`too many archive entries (max ${ZIP_MAX_ENTRIES})`)
   let total = 0
-  for (const name of names) total += entries[name].length
+  for (const data of Object.values(entries)) total += data.length
   if (total > ZIP_MAX_TOTAL_BYTES) throw new Error(`archive expands beyond ${Math.floor(ZIP_MAX_TOTAL_BYTES / 1024 / 1024)} MiB`)
 
   const root = join(pluginStateDir(dshHome), 'imports', `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`)

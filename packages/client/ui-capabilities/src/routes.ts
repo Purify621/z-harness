@@ -143,8 +143,8 @@ function toRootView(entry: SkillRootEntry): SkillRootEntry & { live: boolean } {
 }
 
 export interface CapabilitiesRoutesConfig {
-  product?: ProductCatalog
-  servers?: ReturnType<typeof productServers>
+  product?: ProductCatalog | undefined
+  servers?: ReturnType<typeof productServers> | undefined
   profileDirPath: string
   /** The dsh home directory: holds the machine-wide `cordis.patch.yml`. */
   dshHomePath: string
@@ -157,6 +157,20 @@ function readScope(value: unknown): McpScope {
   return value === 'global' ? 'global' : 'profile'
 }
 
+/** Preserve the method-first policy and same-origin fence for mutating routes. */
+function allowRequest(request: IncomingMessage, response: ServerResponse, method: 'GET' | 'POST'): boolean {
+  if (request.method !== method) {
+    response.writeHead(405, { allow: method })
+    response.end()
+    return false
+  }
+  if (method === 'POST' && !sameOrigin(request)) {
+    sendJson(response, 403, { error: 'untrusted origin' })
+    return false
+  }
+  return true
+}
+
 /** Register the manager's routes; returns the disposer removing them all. */
 export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: CapabilitiesRoutesConfig): () => void {
   const policy = mountPolicy(host.skills, config.dshHomePath, config.product?.keys)
@@ -167,891 +181,564 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
     return applied
   }
   const isProduct = (id: unknown) => config.product?.servers.some(server => server.id === id) === true
+  const saveMcp = async (input: McpInput, scope: McpScope, response: ServerResponse) => {
+    const id = upsertMcp(mcpScopeDir(scope, config.profileDirPath, config.dshHomePath), input)
+    const applied = await applyPatches()
+    sendJson(response, 200, { ok: true, id, scope, applied, restartNeeded: !applied })
+  }
+  const respondToMcpMutation = async (ok: boolean, response: ServerResponse) => {
+    const applied = ok ? await applyPatches() : false
+    sendJson(response, ok ? 200 : 404, ok ? { ok: true, applied, restartNeeded: !applied } : { error: 'server row not found' })
+  }
+  const register = (
+    path: string,
+    method: 'GET' | 'POST',
+    handler: (request: IncomingMessage, response: ServerResponse) => Promise<void>,
+    errorStatus?: number,
+  ) => host.webServer.register({
+    kind: 'exact',
+    path,
+    handler: async (request, response) => {
+      if (!allowRequest(request, response, method)) return
+      if (errorStatus === undefined) return handler(request, response)
+      try {
+        await handler(request, response)
+      } catch (error) {
+        sendJson(response, errorStatus, { error: error instanceof Error ? error.message : String(error) })
+      }
+    },
+  })
   const disposers = [policy.dispose,
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/workspaces',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'GET') {
-          response.writeHead(405, { allow: 'GET' })
-          response.end()
-          return
-        }
-        sendJson(response, 200, listWorkspaces(host))
-      },
+    register('/dsh-plugin-capabilities/workspaces', 'GET', async (_request, response) => {
+      sendJson(response, 200, listWorkspaces(host))
     }),
 
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/skills',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'GET') {
-          response.writeHead(405, { allow: 'GET' })
-          response.end()
-          return
-        }
-        const url = new URL(request.url ?? '/', 'http://localhost')
-        const cwd = workspaceCwdOf(host, url.searchParams.get('workspace'))
-        if (cwd === null) {
-          sendJson(response, 422, { error: 'workspace not found' })
-          return
-        }
-        try {
-          const skills = await host.skills.list(cwd === undefined ? {} : { cwd })
-          const listing = listingForSettings()
-          sendJson(response, 200, { skills: skills.map(skill => toSkillRow(skill, process.env.DSH_HOME, config.product, host, listing)) })
-        } catch (error) {
-          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
-    }),
-
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/skill',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'GET') {
-          response.writeHead(405, { allow: 'GET' })
-          response.end()
-          return
-        }
-        const url = new URL(request.url ?? '/', 'http://localhost')
-        const name = url.searchParams.get('name') ?? ''
-        const cwd = workspaceCwdOf(host, url.searchParams.get('workspace'))
-        if (cwd === null) {
-          sendJson(response, 422, { error: 'workspace not found' })
-          return
-        }
-        try {
-          const definition = await host.skills.get(name, cwd === undefined ? {} : { cwd })
-          if (definition === undefined) {
-            sendJson(response, 404, { error: 'skill not found' })
-            return
-          }
-          sendJson(response, 200, {
-            name: definition.name,
-            content: definition.content,
-            preview: host.skills.catalogDescription(definition),
-          })
-        } catch (error) {
-          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
-    }),
-
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/skill/save',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { allow: 'POST' })
-          response.end()
-          return
-        }
-        if (!sameOrigin(request)) {
-          sendJson(response, 403, { error: 'untrusted origin' })
-          return
-        }
-        try {
-          const body = (await readJsonBody(request)) as Partial<SkillInput> & { workspace?: unknown }
-          const input: SkillInput = {
-            name: typeof body.name === 'string' ? body.name : '',
-            description: typeof body.description === 'string' ? body.description : '',
-            whenToUse: typeof body.whenToUse === 'string' ? body.whenToUse : undefined,
-            modelInvocable: body.modelInvocable !== false,
-            userInvocable: body.userInvocable !== false,
-            content: typeof body.content === 'string' ? body.content : '',
-          }
-          const invalid = validateSkillInput(input)
-          if (invalid !== null) {
-            sendJson(response, 400, { error: invalid })
-            return
-          }
-          const cwd = workspaceCwdOf(host, body.workspace)
-          if (cwd === null) {
-            sendJson(response, 422, { error: 'workspace not found' })
-            return
-          }
-          // An existing skill edits in place (its own folder, whichever
-          // editable source it comes from — preserving frontmatter keys the
-          // editor does not own); a new name creates in the user root. The
-          // file location is resolved server-side from the catalog, never
-          // taken from the request.
-          const existing = (await host.skills.list(cwd === undefined ? {} : { cwd })).find(skill => skill.name === input.name)
-          if (existing !== undefined) {
-            const dir = existing.resourceBase?.kind === 'directory' ? existing.resourceBase.path : undefined
-            if (!toSkillRow(existing, process.env.DSH_HOME, config.product, host).editable) {
-              sendJson(response, 403, { error: `skills from source '${existing.source}' are read-only` })
-              return
-            }
-            updateSkillFile(join(dir as string, 'SKILL.md'), input)
-          } else if (cwd !== undefined) {
-            sendJson(response, 422, { error: 'new skills can only be created in the user root (use import for workspaces)' })
-          } else {
-            writeSkill(input)
-          }
-          sendJson(response, 200, { ok: true, name: input.name })
-        } catch (error) {
-          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
-    }),
-
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/skill/delete',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { allow: 'POST' })
-          response.end()
-          return
-        }
-        if (!sameOrigin(request)) {
-          sendJson(response, 403, { error: 'untrusted origin' })
-          return
-        }
-        try {
-          const body = (await readJsonBody(request)) as { name?: unknown }
-          const name = typeof body.name === 'string' ? body.name : ''
-          const removed = deleteSkill(name)
-          sendJson(response, removed ? 200 : 404, removed ? { ok: true, name } : { error: 'skill not found' })
-        } catch (error) {
-          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
-    }),
-
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/skill/copy',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { allow: 'POST' })
-          response.end()
-          return
-        }
-        if (!sameOrigin(request)) {
-          sendJson(response, 403, { error: 'untrusted origin' })
-          return
-        }
-        try {
-          const body = (await readJsonBody(request)) as { name?: unknown; workspace?: unknown }
-          if (typeof body.name !== 'string' || body.name === '') {
-            sendJson(response, 400, { error: 'name is required' })
-            return
-          }
-          const cwd = workspaceCwdOf(host, body.workspace)
-          if (cwd === null) {
-            sendJson(response, 422, { error: 'workspace not found' })
-            return
-          }
-          const listed = (await host.skills.list(cwd === undefined ? {} : { cwd })).find(skill => skill.name === body.name)
-          if (listed === undefined) {
-            sendJson(response, 404, { error: 'skill not found' })
-            return
-          }
-          const row = toSkillRow(listed, process.env.DSH_HOME, config.product, host)
-          const dir = listed.resourceBase?.kind === 'directory' ? listed.resourceBase.path : undefined
-          if (!row.copyable || dir === undefined) {
-            sendJson(response, 403, { error: 'only built-in skills can be copied' })
-            return
-          }
-          const destName = personalCopyName(listed.name, config.dshHomePath)
-          try {
-            copySkillDirectory(dir, destName, config.dshHomePath)
-          } catch (error) {
-            const message = error instanceof Error ? error.message : String(error)
-            sendJson(response, message === 'skill already exists' ? 409 : 400, { error: message })
-            return
-          }
-          sendJson(response, 200, { ok: true, name: destName })
-        } catch (error) {
-          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
-    }),
-
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/skill/policy',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { allow: 'POST' })
-          response.end()
-          return
-        }
-        if (!sameOrigin(request)) {
-          sendJson(response, 403, { error: 'untrusted origin' })
-          return
-        }
-        try {
-          const body = (await readJsonBody(request)) as { name?: unknown; names?: unknown; enabled?: unknown; workspace?: unknown }
-          const names = body.names ?? [body.name]
-          if (!Array.isArray(names) || !names.length || !names.every(name => typeof name === 'string') || typeof body.enabled !== 'boolean') {
-            sendJson(response, 400, { error: 'name and enabled are required' })
-            return
-          }
-          const cwd = workspaceCwdOf(host, body.workspace)
-          if (cwd === null) {
-            sendJson(response, 422, { error: 'workspace not found' })
-            return
-          }
-          const rows = await host.skills.list(cwd === undefined ? {} : { cwd })
-          const catalog = new Map(rows.map(row => [row.name, row]))
-          const paths: string[] = []
-          for (const name of names) {
-            const row = catalog.get(name)
-            if (row?.path === undefined || !toSkillRow(row, process.env.DSH_HOME, config.product, host).policyEditable) {
-              sendJson(response, 409, { error: `Skill unavailable: ${String(name)}` })
-              return
-            }
-            paths.push(row.path)
-          }
-          policy.set(paths, body.enabled)
-          sendJson(response, 200, { ok: true })
-        } catch (error) {
-          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
-    }),
-
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/open',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { allow: 'POST' })
-          response.end()
-          return
-        }
-        if (!sameOrigin(request)) {
-          sendJson(response, 403, { error: 'untrusted origin' })
-          return
-        }
-        try {
-          const body = (await readJsonBody(request)) as { target?: unknown; name?: unknown; id?: unknown; workspace?: unknown }
-          if (typeof body.target !== 'string') {
-            sendJson(response, 400, { error: 'target is required' })
-            return
-          }
-          // Targets are resolved server-side; the browser never supplies a
-          // raw path, so this cannot be turned into an arbitrary open.
-          let dir: string | undefined
-          if (body.target === 'user-skills') {
-            dir = userSkillsDir()
-            // 用户还没建过任何技能时该目录不存在；「打开技能目录」应按需创建而非报错。
-            mkdirSync(dir, { recursive: true })
-          } else if (body.target === 'plugin-state') {
-            dir = pluginStateDir()
-            mkdirSync(dir, { recursive: true })
-          } else if (body.target === 'skill') {
-            if (typeof body.name !== 'string') {
-              sendJson(response, 400, { error: 'name is required' })
-              return
-            }
-            const cwd = workspaceCwdOf(host, body.workspace)
-            if (cwd === null) {
-              sendJson(response, 422, { error: 'workspace not found' })
-              return
-            }
-            const definition = await host.skills.get(body.name, cwd === undefined ? {} : { cwd })
-            if (definition === undefined) {
-              sendJson(response, 404, { error: 'skill not found' })
-              return
-            }
-            const listed = (await host.skills.list(cwd === undefined ? {} : { cwd })).find(skill => skill.name === body.name)
-            if (listed && !toSkillRow(listed, process.env.DSH_HOME, config.product, host).dir) {
-              sendJson(response, 403, { error: 'built-in skills cannot be opened as folders' })
-              return
-            }
-            dir = definition.path !== undefined
-              ? definition.path.replace(/[/\\]SKILL\.md$/, '').replace(/[/\\][^/\\]+\.md$/, '')
-              : definition.resourceBase?.kind === 'directory' ? definition.resourceBase.path : undefined
-          } else if (body.target === 'root') {
-            if (typeof body.id !== 'string') {
-              sendJson(response, 400, { error: 'id is required' })
-              return
-            }
-            const entry = loadState().skillRoots.find(row => row.id === body.id)
-            if (entry === undefined) {
-              sendJson(response, 404, { error: 'repository not found' })
-              return
-            }
-            dir = entry.materialDir ?? entry.path ?? entry.roots[0]
-          } else {
-            sendJson(response, 400, { error: 'unknown target' })
-            return
-          }
-          if (dir === undefined || !openDirectory(dir)) {
-            sendJson(response, 422, { error: 'directory is not available on disk' })
-            return
-          }
-          sendJson(response, 200, { ok: true })
-        } catch (error) {
-          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
-    }),
-
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/skills/import',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { allow: 'POST' })
-          response.end()
-          return
-        }
-        if (!sameOrigin(request)) {
-          sendJson(response, 403, { error: 'untrusted origin' })
-          return
-        }
-        try {
-          // ZIP uploads arrive base64-encoded, so this route alone raises the
-          // body bound (32 MiB archive ≈ 43.5 MiB base64).
-          const body = (await readJsonBody(request, 48 * 1024 * 1024)) as {
-            source?: { kind?: unknown; path?: unknown; data?: unknown }
-            dest?: { kind?: unknown; id?: unknown }
-            conflict?: unknown
-          }
-          const source = body.source ?? {}
-          const conflict = body.conflict === 'overwrite' ? 'overwrite' : 'skip'
-          let destDir: string
-          if ((body.dest?.kind ?? 'user') === 'user') {
-            destDir = userSkillsDir()
-          } else {
-            const workspacePath = typeof body.dest?.id === 'string' ? resolveWorkspacePath(host, body.dest.id) : undefined
-            if (workspacePath === undefined) {
-              sendJson(response, 422, { error: 'workspace not found' })
-              return
-            }
-            destDir = join(workspacePath, '.dsh', 'skills')
-          }
-          if (source.kind === 'zip') {
-            if (typeof source.data !== 'string' || source.data === '') {
-              sendJson(response, 400, { error: 'zip upload data is required' })
-              return
-            }
-            const outcome = importZip(source.data, destDir, conflict)
-            sendJson(response, 200, { ok: outcome.failed.length === 0, ...outcome })
-            return
-          }
-          if (source.kind === 'folder' || source.kind === 'file') {
-            if (typeof source.path !== 'string' || source.path.trim() === '') {
-              sendJson(response, 400, { error: 'source path is required' })
-              return
-            }
-            const outcome = importSkills(source.path.trim(), destDir, conflict)
-            sendJson(response, 200, { ok: outcome.failed.length === 0, ...outcome })
-            return
-          }
-          sendJson(response, 400, { error: 'source.kind must be folder, file, or zip' })
-        } catch (error) {
-          sendJson(response, 400, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
-    }),
-
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/roots',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'GET') {
-          response.writeHead(405, { allow: 'GET' })
-          response.end()
-          return
-        }
-        sendJson(response, 200, { roots: loadState().skillRoots.map(toRootView) })
-      },
-    }),
-
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/roots/add',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { allow: 'POST' })
-          response.end()
-          return
-        }
-        if (!sameOrigin(request)) {
-          sendJson(response, 403, { error: 'untrusted origin' })
-          return
-        }
-        try {
-          const body = (await readJsonBody(request)) as { kind?: unknown; path?: unknown; url?: unknown }
-          if (body.kind !== 'local' && body.kind !== 'git') {
-            sendJson(response, 400, { error: 'kind must be local or git' })
-            return
-          }
-          const entry = body.kind === 'local'
-            ? typeof body.path === 'string' && body.path.trim() !== ''
-              ? await addLocalRepo(body.path)
-              : undefined
-            : typeof body.url === 'string' && body.url.trim() !== ''
-              ? await addGitRepo(body.url)
-              : undefined
-          if (entry === undefined) {
-            sendJson(response, 400, { error: body.kind === 'local' ? 'path is required' : 'url is required' })
-            return
-          }
-          await config.remountProvider()
-          sendJson(response, 200, { ok: true, root: toRootView(entry) })
-        } catch (error) {
-          sendJson(response, 400, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
-    }),
-
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/roots/remove',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { allow: 'POST' })
-          response.end()
-          return
-        }
-        if (!sameOrigin(request)) {
-          sendJson(response, 403, { error: 'untrusted origin' })
-          return
-        }
-        try {
-          const body = (await readJsonBody(request)) as { id?: unknown }
-          if (typeof body.id !== 'string') {
-            sendJson(response, 400, { error: 'id is required' })
-            return
-          }
-          const removed = removeSkillRoot(body.id)
-          if (removed === undefined) {
-            sendJson(response, 404, { error: 'repository not found' })
-            return
-          }
-          // Unwatch before unlink: the provider's directory watchers hold
-          // handles on the material tree, and removing a watched tree on
-          // Windows fails with EPERM (the state is already saved by then,
-          // which is why the repo still disappears despite the error).
-          await config.remountProvider()
-          if (removed.materialDir !== undefined) removeTree(removed.materialDir)
-          sendJson(response, 200, { ok: true })
-        } catch (error) {
-          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
-    }),
-
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/market/skills',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'GET') {
-          response.writeHead(405, { allow: 'GET' })
-          response.end()
-          return
-        }
-        const index = await loadMarketIndex('skills')
-        if (index === null) {
-          sendJson(response, 502, { error: 'market index unavailable (offline?)' })
-          return
-        }
-        sendJson(response, 200, {
-          source: index.source,
-          repos: (index.skills ?? []).map(repo => ({ ...repo, installedId: findRootByUrl(repo.url)?.id ?? null })),
-        })
-      },
-    }),
-
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/market/mcp',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'GET') {
-          response.writeHead(405, { allow: 'GET' })
-          response.end()
-          return
-        }
-        const index = await loadMarketIndex('mcp')
-        if (index === null) {
-          sendJson(response, 502, { error: 'market index unavailable (offline?)' })
-          return
-        }
-        const existing = new Set(listingForSettings().servers.map(row => row.serverName))
-        sendJson(response, 200, {
-          source: index.source,
-          servers: (index.servers ?? []).map(server => ({ ...server, installed: existing.has(server.id) })),
-        })
-      },
-    }),
-
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/market/skills/install',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { allow: 'POST' })
-          response.end()
-          return
-        }
-        if (!sameOrigin(request)) {
-          sendJson(response, 403, { error: 'untrusted origin' })
-          return
-        }
-        try {
-          const body = (await readJsonBody(request)) as { url?: unknown }
-          if (typeof body.url !== 'string') {
-            sendJson(response, 400, { error: 'url is required' })
-            return
-          }
-          const entry = await addGitRepo(body.url)
-          await config.remountProvider()
-          sendJson(response, 200, { ok: true, root: toRootView(entry) })
-        } catch (error) {
-          sendJson(response, 400, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
-    }),
-
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/market/mcp/install',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { allow: 'POST' })
-          response.end()
-          return
-        }
-        if (!sameOrigin(request)) {
-          sendJson(response, 403, { error: 'untrusted origin' })
-          return
-        }
-        try {
-          const body = (await readJsonBody(request)) as { id?: unknown; scope?: unknown }
-          if (typeof body.id !== 'string') {
-            sendJson(response, 400, { error: 'id is required' })
-            return
-          }
-          const index = await loadMarketIndex('mcp')
-          const server = index?.servers?.find((row: MarketMcpServer) => row.id === body.id)
-          if (server === undefined) {
-            sendJson(response, 404, { error: 'server not found in the market index' })
-            return
-          }
-          if (listingForSettings().servers.some(row => row.serverName === server.id)) {
-            sendJson(response, 409, { error: 'already installed' })
-            return
-          }
-          const input: McpInput = {
-            id: '',
-            serverName: server.id,
-            transport: server.transport,
-            ...(server.transport === 'stdio'
-              ? { command: server.command, args: server.args, env: undefined }
-              : { url: server.url }),
-          }
-          const invalid = validateMcpInput(input)
-          if (invalid !== null) {
-            sendJson(response, 400, { error: invalid })
-            return
-          }
-          const scope = readScope(body.scope)
-          const id = upsertMcp(mcpScopeDir(scope, config.profileDirPath, config.dshHomePath), input)
-          const applied = await applyPatches()
-          sendJson(response, 200, { ok: true, id, scope, applied, restartNeeded: !applied })
-        } catch (error) {
-          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
-    }),
-
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/mcp',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'GET') {
-          response.writeHead(405, { allow: 'GET' })
-          response.end()
-          return
-        }
+    register('/dsh-plugin-capabilities/skills', 'GET', async (request, response) => {
+      const url = new URL(request.url ?? '/', 'http://localhost')
+      const cwd = workspaceCwdOf(host, url.searchParams.get('workspace'))
+      if (cwd === null) {
+        sendJson(response, 422, { error: 'workspace not found' })
+        return
+      }
+      try {
+        const skills = await host.skills.list(cwd === undefined ? {} : { cwd })
         const listing = listingForSettings()
+        sendJson(response, 200, { skills: skills.map(skill => toSkillRow(skill, process.env.DSH_HOME, config.product, host, listing)) })
+      } catch (error) {
+        sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
+      }
+    }),
+
+    register('/dsh-plugin-capabilities/skill', 'GET', async (request, response) => {
+      const url = new URL(request.url ?? '/', 'http://localhost')
+      const name = url.searchParams.get('name') ?? ''
+      const cwd = workspaceCwdOf(host, url.searchParams.get('workspace'))
+      if (cwd === null) {
+        sendJson(response, 422, { error: 'workspace not found' })
+        return
+      }
+      try {
+        const definition = await host.skills.get(name, cwd === undefined ? {} : { cwd })
+        if (definition === undefined) {
+          sendJson(response, 404, { error: 'skill not found' })
+          return
+        }
         sendJson(response, 200, {
-          servers: listing.servers.map((row) => {
-            if (row.disabled || row.shadowed) return row
-            const runtime = host.bail('mcp/server-control', row.serverName)
-            return { ...row, runtime: runtime?.status }
-          }),
-          ...(listing.globalError !== undefined ? { globalError: listing.globalError } : {}),
-          restartNeeded: true,
+          name: definition.name,
+          content: definition.content,
+          preview: host.skills.catalogDescription(definition),
         })
-      },
+      } catch (error) {
+        sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
+      }
     }),
 
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/mcp/save',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { allow: 'POST' })
-          response.end()
+    register('/dsh-plugin-capabilities/skill/save', 'POST', async (request, response) => {
+      const body = (await readJsonBody(request)) as Partial<SkillInput> & { workspace?: unknown }
+      const input: SkillInput = {
+        name: typeof body.name === 'string' ? body.name : '',
+        description: typeof body.description === 'string' ? body.description : '',
+        whenToUse: typeof body.whenToUse === 'string' ? body.whenToUse : undefined,
+        modelInvocable: body.modelInvocable !== false,
+        userInvocable: body.userInvocable !== false,
+        content: typeof body.content === 'string' ? body.content : '',
+      }
+      const invalid = validateSkillInput(input)
+      if (invalid !== null) {
+        sendJson(response, 400, { error: invalid })
+        return
+      }
+      const cwd = workspaceCwdOf(host, body.workspace)
+      if (cwd === null) {
+        sendJson(response, 422, { error: 'workspace not found' })
+        return
+      }
+      // An existing skill edits in place (its own folder, whichever
+      // editable source it comes from — preserving frontmatter keys the
+      // editor does not own); a new name creates in the user root. The
+      // file location is resolved server-side from the catalog, never
+      // taken from the request.
+      const existing = (await host.skills.list(cwd === undefined ? {} : { cwd })).find(skill => skill.name === input.name)
+      if (existing !== undefined) {
+        const dir = existing.resourceBase?.kind === 'directory' ? existing.resourceBase.path : undefined
+        if (!toSkillRow(existing, process.env.DSH_HOME, config.product, host).editable) {
+          sendJson(response, 403, { error: `skills from source '${existing.source}' are read-only` })
           return
         }
-        if (!sameOrigin(request)) {
-          sendJson(response, 403, { error: 'untrusted origin' })
+        updateSkillFile(join(dir as string, 'SKILL.md'), input)
+      } else if (cwd !== undefined) {
+        sendJson(response, 422, { error: 'new skills can only be created in the user root (use import for workspaces)' })
+      } else {
+        writeSkill(input)
+      }
+      sendJson(response, 200, { ok: true, name: input.name })
+    }, 500),
+
+    register('/dsh-plugin-capabilities/skill/delete', 'POST', async (request, response) => {
+      const body = (await readJsonBody(request)) as { name?: unknown }
+      const name = typeof body.name === 'string' ? body.name : ''
+      const removed = deleteSkill(name)
+      sendJson(response, removed ? 200 : 404, removed ? { ok: true, name } : { error: 'skill not found' })
+    }, 500),
+
+    register('/dsh-plugin-capabilities/skill/copy', 'POST', async (request, response) => {
+      const body = (await readJsonBody(request)) as { name?: unknown; workspace?: unknown }
+      if (typeof body.name !== 'string' || body.name === '') {
+        sendJson(response, 400, { error: 'name is required' })
+        return
+      }
+      const cwd = workspaceCwdOf(host, body.workspace)
+      if (cwd === null) {
+        sendJson(response, 422, { error: 'workspace not found' })
+        return
+      }
+      const listed = (await host.skills.list(cwd === undefined ? {} : { cwd })).find(skill => skill.name === body.name)
+      if (listed === undefined) {
+        sendJson(response, 404, { error: 'skill not found' })
+        return
+      }
+      const row = toSkillRow(listed, process.env.DSH_HOME, config.product, host)
+      const dir = listed.resourceBase?.kind === 'directory' ? listed.resourceBase.path : undefined
+      if (!row.copyable || dir === undefined) {
+        sendJson(response, 403, { error: 'only built-in skills can be copied' })
+        return
+      }
+      const destName = personalCopyName(listed.name, config.dshHomePath)
+      try {
+        copySkillDirectory(dir, destName, config.dshHomePath)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        sendJson(response, message === 'skill already exists' ? 409 : 400, { error: message })
+        return
+      }
+      sendJson(response, 200, { ok: true, name: destName })
+    }, 500),
+
+    register('/dsh-plugin-capabilities/skill/policy', 'POST', async (request, response) => {
+      const body = (await readJsonBody(request)) as { name?: unknown; names?: unknown; enabled?: unknown; workspace?: unknown }
+      const names = body.names ?? [body.name]
+      if (!Array.isArray(names) || !names.length || !names.every(name => typeof name === 'string') || typeof body.enabled !== 'boolean') {
+        sendJson(response, 400, { error: 'name and enabled are required' })
+        return
+      }
+      const cwd = workspaceCwdOf(host, body.workspace)
+      if (cwd === null) {
+        sendJson(response, 422, { error: 'workspace not found' })
+        return
+      }
+      const rows = await host.skills.list(cwd === undefined ? {} : { cwd })
+      const catalog = new Map(rows.map(row => [row.name, row]))
+      const paths: string[] = []
+      for (const name of names) {
+        const row = catalog.get(name)
+        if (row?.path === undefined || !toSkillRow(row, process.env.DSH_HOME, config.product, host).policyEditable) {
+          sendJson(response, 409, { error: `Skill unavailable: ${String(name)}` })
           return
         }
-        try {
-          const input = (await readJsonBody(request)) as McpInput & { scope?: unknown }
-          const invalid = validateMcpInput(input)
-          if (invalid !== null) {
-            sendJson(response, 400, { error: invalid })
-            return
-          }
-          const reserved = config.product?.servers.some(row => row.serverName === input.serverName)
-          const editingExisting = reserved && listingForSettings().servers.some(row =>
-            !row.product && row.id === input.id && row.scope === readScope(input.scope) && row.serverName === input.serverName)
-          if (isProduct(input.id) || (reserved && !editingExisting)) {
-            sendJson(response, 409, { error: 'MCP server name reserved by product' })
-            return
-          }
-          const scope = readScope(input.scope)
-          const id = upsertMcp(mcpScopeDir(scope, config.profileDirPath, config.dshHomePath), input)
-          const applied = await applyPatches()
-          sendJson(response, 200, { ok: true, id, scope, applied, restartNeeded: !applied })
-        } catch (error) {
-          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
+        paths.push(row.path)
+      }
+      policy.set(paths, body.enabled)
+      sendJson(response, 200, { ok: true })
+    }, 500),
+
+    register('/dsh-plugin-capabilities/open', 'POST', async (request, response) => {
+      const body = (await readJsonBody(request)) as { target?: unknown; name?: unknown; id?: unknown; workspace?: unknown }
+      if (typeof body.target !== 'string') {
+        sendJson(response, 400, { error: 'target is required' })
+        return
+      }
+      // Targets are resolved server-side; the browser never supplies a
+      // raw path, so this cannot be turned into an arbitrary open.
+      let dir: string | undefined
+      if (body.target === 'user-skills') {
+        dir = userSkillsDir()
+        // 用户还没建过任何技能时该目录不存在；「打开技能目录」应按需创建而非报错。
+        mkdirSync(dir, { recursive: true })
+      } else if (body.target === 'plugin-state') {
+        dir = pluginStateDir()
+        mkdirSync(dir, { recursive: true })
+      } else if (body.target === 'skill') {
+        if (typeof body.name !== 'string') {
+          sendJson(response, 400, { error: 'name is required' })
+          return
         }
-      },
+        const cwd = workspaceCwdOf(host, body.workspace)
+        if (cwd === null) {
+          sendJson(response, 422, { error: 'workspace not found' })
+          return
+        }
+        const definition = await host.skills.get(body.name, cwd === undefined ? {} : { cwd })
+        if (definition === undefined) {
+          sendJson(response, 404, { error: 'skill not found' })
+          return
+        }
+        const listed = (await host.skills.list(cwd === undefined ? {} : { cwd })).find(skill => skill.name === body.name)
+        if (listed && !toSkillRow(listed, process.env.DSH_HOME, config.product, host).dir) {
+          sendJson(response, 403, { error: 'built-in skills cannot be opened as folders' })
+          return
+        }
+        dir = definition.path !== undefined
+          ? definition.path.replace(/[/\\]SKILL\.md$/, '').replace(/[/\\][^/\\]+\.md$/, '')
+          : definition.resourceBase?.kind === 'directory' ? definition.resourceBase.path : undefined
+      } else if (body.target === 'root') {
+        if (typeof body.id !== 'string') {
+          sendJson(response, 400, { error: 'id is required' })
+          return
+        }
+        const entry = loadState().skillRoots.find(row => row.id === body.id)
+        if (entry === undefined) {
+          sendJson(response, 404, { error: 'repository not found' })
+          return
+        }
+        dir = entry.materialDir ?? entry.path ?? entry.roots[0]
+      } else {
+        sendJson(response, 400, { error: 'unknown target' })
+        return
+      }
+      if (dir === undefined || !openDirectory(dir)) {
+        sendJson(response, 422, { error: 'directory is not available on disk' })
+        return
+      }
+      sendJson(response, 200, { ok: true })
+    }, 500),
+
+    register('/dsh-plugin-capabilities/skills/import', 'POST', async (request, response) => {
+      // ZIP uploads arrive base64-encoded, so this route alone raises the
+      // body bound (32 MiB archive ≈ 43.5 MiB base64).
+      const body = (await readJsonBody(request, 48 * 1024 * 1024)) as {
+        source?: { kind?: unknown; path?: unknown; data?: unknown }
+        dest?: { kind?: unknown; id?: unknown }
+        conflict?: unknown
+      }
+      const source = body.source ?? {}
+      const conflict = body.conflict === 'overwrite' ? 'overwrite' : 'skip'
+      let destDir: string
+      if ((body.dest?.kind ?? 'user') === 'user') {
+        destDir = userSkillsDir()
+      } else {
+        const workspacePath = typeof body.dest?.id === 'string' ? resolveWorkspacePath(host, body.dest.id) : undefined
+        if (workspacePath === undefined) {
+          sendJson(response, 422, { error: 'workspace not found' })
+          return
+        }
+        destDir = join(workspacePath, '.dsh', 'skills')
+      }
+      if (source.kind === 'zip') {
+        if (typeof source.data !== 'string' || source.data === '') {
+          sendJson(response, 400, { error: 'zip upload data is required' })
+          return
+        }
+        const outcome = importZip(source.data, destDir, conflict)
+        sendJson(response, 200, { ok: outcome.failed.length === 0, ...outcome })
+        return
+      }
+      if (source.kind === 'folder' || source.kind === 'file') {
+        if (typeof source.path !== 'string' || source.path.trim() === '') {
+          sendJson(response, 400, { error: 'source path is required' })
+          return
+        }
+        const outcome = importSkills(source.path.trim(), destDir, conflict)
+        sendJson(response, 200, { ok: outcome.failed.length === 0, ...outcome })
+        return
+      }
+      sendJson(response, 400, { error: 'source.kind must be folder, file, or zip' })
+    }, 400),
+
+    register('/dsh-plugin-capabilities/roots', 'GET', async (_request, response) => {
+      sendJson(response, 200, { roots: loadState().skillRoots.map(toRootView) })
     }),
 
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/mcp/toggle',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { allow: 'POST' })
-          response.end()
-          return
-        }
-        if (!sameOrigin(request)) {
-          sendJson(response, 403, { error: 'untrusted origin' })
-          return
-        }
-        try {
-          const body = (await readJsonBody(request)) as { id?: unknown; disabled?: unknown; scope?: unknown }
-          if (typeof body.id !== 'string' || typeof body.disabled !== 'boolean') {
-            sendJson(response, 400, { error: 'id and disabled are required' })
-            return
-          }
-          const dir = mcpScopeDir(readScope(body.scope), config.profileDirPath, config.dshHomePath)
-          if (isProduct(body.id) && config.servers) {
-            await config.servers.toggle(body.id, body.disabled)
-            sendJson(response, 200, { ok: true, applied: true })
-            return
-          }
-          const ok = setMcpDisabled(dir, body.id, body.disabled)
-          const applied = ok ? await applyPatches() : false
-          sendJson(response, ok ? 200 : 404, ok ? { ok: true, applied, restartNeeded: !applied } : { error: 'server row not found' })
-        } catch (error) {
-          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
+    register('/dsh-plugin-capabilities/roots/add', 'POST', async (request, response) => {
+      const body = (await readJsonBody(request)) as { kind?: unknown; path?: unknown; url?: unknown }
+      if (body.kind !== 'local' && body.kind !== 'git') {
+        sendJson(response, 400, { error: 'kind must be local or git' })
+        return
+      }
+      const entry = body.kind === 'local'
+        ? typeof body.path === 'string' && body.path.trim() !== ''
+          ? await addLocalRepo(body.path)
+          : undefined
+        : typeof body.url === 'string' && body.url.trim() !== ''
+          ? await addGitRepo(body.url)
+          : undefined
+      if (entry === undefined) {
+        sendJson(response, 400, { error: body.kind === 'local' ? 'path is required' : 'url is required' })
+        return
+      }
+      await config.remountProvider()
+      sendJson(response, 200, { ok: true, root: toRootView(entry) })
+    }, 400),
+
+    register('/dsh-plugin-capabilities/roots/remove', 'POST', async (request, response) => {
+      const body = (await readJsonBody(request)) as { id?: unknown }
+      if (typeof body.id !== 'string') {
+        sendJson(response, 400, { error: 'id is required' })
+        return
+      }
+      const removed = removeSkillRoot(body.id)
+      if (removed === undefined) {
+        sendJson(response, 404, { error: 'repository not found' })
+        return
+      }
+      // Unwatch before unlink: the provider's directory watchers hold
+      // handles on the material tree, and removing a watched tree on
+      // Windows fails with EPERM (the state is already saved by then,
+      // which is why the repo still disappears despite the error).
+      await config.remountProvider()
+      if (removed.materialDir !== undefined) removeTree(removed.materialDir)
+      sendJson(response, 200, { ok: true })
+    }, 500),
+
+    register('/dsh-plugin-capabilities/market/skills', 'GET', async (_request, response) => {
+      const index = await loadMarketIndex('skills')
+      if (index === null) {
+        sendJson(response, 502, { error: 'market index unavailable (offline?)' })
+        return
+      }
+      sendJson(response, 200, {
+        source: index.source,
+        repos: (index.skills ?? []).map(repo => ({ ...repo, installedId: findRootByUrl(repo.url)?.id ?? null })),
+      })
     }),
 
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/mcp/remove',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { allow: 'POST' })
-          response.end()
-          return
-        }
-        if (!sameOrigin(request)) {
-          sendJson(response, 403, { error: 'untrusted origin' })
-          return
-        }
-        try {
-          const body = (await readJsonBody(request)) as { id?: unknown; scope?: unknown }
-          if (typeof body.id !== 'string') {
-            sendJson(response, 400, { error: 'id is required' })
-            return
-          }
-          const dir = mcpScopeDir(readScope(body.scope), config.profileDirPath, config.dshHomePath)
-          if (isProduct(body.id)) {
-            sendJson(response, 403, { error: 'Read-only product MCP' })
-            return
-          }
-          const ok = removeMcp(dir, body.id)
-          const applied = ok ? await applyPatches() : false
-          sendJson(response, ok ? 200 : 404, ok ? { ok: true, applied, restartNeeded: !applied } : { error: 'server row not found' })
-        } catch (error) {
-          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
+    register('/dsh-plugin-capabilities/market/mcp', 'GET', async (_request, response) => {
+      const index = await loadMarketIndex('mcp')
+      if (index === null) {
+        sendJson(response, 502, { error: 'market index unavailable (offline?)' })
+        return
+      }
+      const existing = new Set(listingForSettings().servers.map(row => row.serverName))
+      sendJson(response, 200, {
+        source: index.source,
+        servers: (index.servers ?? []).map(server => ({ ...server, installed: existing.has(server.id) })),
+      })
     }),
 
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/mcp/check',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { allow: 'POST' })
-          response.end()
-          return
-        }
-        if (!sameOrigin(request)) {
-          sendJson(response, 403, { error: 'untrusted origin' })
-          return
-        }
-        try {
-          const body = (await readJsonBody(request)) as { id?: unknown; scope?: unknown; retry?: boolean }
-          if (typeof body.id !== 'string') {
-            sendJson(response, 400, { error: 'id is required' })
-            return
-          }
-          const scope = readScope(body.scope)
-          const row = listingForSettings().servers.find(item => item.id === body.id && item.scope === scope)
-          const runtime = row && !row.disabled && !row.shadowed ? host.bail('mcp/server-control', row.serverName) : undefined
-          if (!runtime) {
-            sendJson(response, 409, { error: 'MCP server is not active' })
-            return
-          }
-          if (body.retry === true) {
-            sendJson(response, 200, { ok: runtime.retry() })
-            return
-          }
-          const abort = new AbortController()
-          response.once('close', () => abort.abort())
-          const result = await runtime.probe(abort.signal)
-          const clean = result.closeConfirmed && result.cleanupError === undefined
-          sendJson(response, 200, {
-            ok: result.ok && clean,
-            detail: clean ? result.message : result.cleanupError ?? 'MCP probe cleanup incomplete',
-            tools: result.toolNames,
-            truncated: result.truncated,
-          })
-        } catch (error) {
-          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
+    register('/dsh-plugin-capabilities/market/skills/install', 'POST', async (request, response) => {
+      const body = (await readJsonBody(request)) as { url?: unknown }
+      if (typeof body.url !== 'string') {
+        sendJson(response, 400, { error: 'url is required' })
+        return
+      }
+      const entry = await addGitRepo(body.url)
+      await config.remountProvider()
+      sendJson(response, 200, { ok: true, root: toRootView(entry) })
+    }, 400),
+
+    register('/dsh-plugin-capabilities/market/mcp/install', 'POST', async (request, response) => {
+      const body = (await readJsonBody(request)) as { id?: unknown; scope?: unknown }
+      if (typeof body.id !== 'string') {
+        sendJson(response, 400, { error: 'id is required' })
+        return
+      }
+      const index = await loadMarketIndex('mcp')
+      const server = index?.servers?.find((row: MarketMcpServer) => row.id === body.id)
+      if (server === undefined) {
+        sendJson(response, 404, { error: 'server not found in the market index' })
+        return
+      }
+      if (listingForSettings().servers.some(row => row.serverName === server.id)) {
+        sendJson(response, 409, { error: 'already installed' })
+        return
+      }
+      const input: McpInput = {
+        id: '',
+        serverName: server.id,
+        transport: server.transport,
+        ...(server.transport === 'stdio'
+          ? { command: server.command, args: server.args, env: undefined }
+          : { url: server.url }),
+      }
+      const invalid = validateMcpInput(input)
+      if (invalid !== null) {
+        sendJson(response, 400, { error: invalid })
+        return
+      }
+      const scope = readScope(body.scope)
+      await saveMcp(input, scope, response)
+    }, 500),
+
+    register('/dsh-plugin-capabilities/mcp', 'GET', async (_request, response) => {
+      const listing = listingForSettings()
+      sendJson(response, 200, {
+        servers: listing.servers.map((row) => {
+          if (row.disabled || row.shadowed) return row
+          const runtime = host.bail('mcp/server-control', row.serverName)
+          return { ...row, runtime: runtime?.status }
+        }),
+        ...(listing.globalError !== undefined ? { globalError: listing.globalError } : {}),
+        restartNeeded: true,
+      })
     }),
 
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/mcp/copy',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { allow: 'POST' })
-          response.end()
-          return
-        }
-        if (!sameOrigin(request)) {
-          sendJson(response, 403, { error: 'untrusted origin' })
-          return
-        }
-        try {
-          const body = (await readJsonBody(request)) as { id?: unknown; scope?: unknown; toScope?: unknown }
-          if (typeof body.id !== 'string') {
-            sendJson(response, 400, { error: 'id is required' })
-            return
-          }
-          const scope = readScope(body.scope)
-          const toScope: McpScope = readScope(body.toScope)
-          if (isProduct(body.id)) {
-            sendJson(response, 403, { error: 'Read-only product MCP' })
-            return
-          }
-          const sourceRow = listMcp(mcpScopeDir(scope, config.profileDirPath, config.dshHomePath)).find(item => item.id === body.id)
-          if (sourceRow === undefined) {
-            sendJson(response, 404, { error: 'server row not found' })
-            return
-          }
-          const input = mcpRowToInput(sourceRow)
-          const invalid = validateMcpInput(input)
-          if (invalid !== null) {
-            sendJson(response, 400, { error: invalid })
-            return
-          }
-          const id = upsertMcp(mcpScopeDir(toScope, config.profileDirPath, config.dshHomePath), input)
-          const applied = await applyPatches()
-          sendJson(response, 200, { ok: true, id, scope: toScope, applied, restartNeeded: !applied })
-        } catch (error) {
-          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
-    }),
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/import/scan',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'GET') {
-          response.writeHead(405, { allow: 'GET' })
-          response.end()
-          return
-        }
-        try {
-          sendJson(response, 200, {
-            servers: scanAllMcp(),
-            // ServerNames present in either patch layer, so the browser can
-            // grey out existing ones.
-            existing: listingForSettings().servers.map(row => row.serverName),
-          })
-        } catch (error) {
-          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
-        }
-      },
-    }),
+    register('/dsh-plugin-capabilities/mcp/save', 'POST', async (request, response) => {
+      const input = (await readJsonBody(request)) as McpInput & { scope?: unknown }
+      const invalid = validateMcpInput(input)
+      if (invalid !== null) {
+        sendJson(response, 400, { error: invalid })
+        return
+      }
+      const reserved = config.product?.servers.some(row => row.serverName === input.serverName)
+      const editingExisting = reserved && listingForSettings().servers.some(row =>
+        !row.product && row.id === input.id && row.scope === readScope(input.scope) && row.serverName === input.serverName)
+      if (isProduct(input.id) || (reserved && !editingExisting)) {
+        sendJson(response, 409, { error: 'MCP server name reserved by product' })
+        return
+      }
+      const scope = readScope(input.scope)
+      await saveMcp(input, scope, response)
+    }, 500),
 
-    host.webServer.register({
-      kind: 'exact',
-      path: '/dsh-plugin-capabilities/import/apply',
-      handler: async (request: IncomingMessage, response: ServerResponse) => {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { allow: 'POST' })
-          response.end()
-          return
+    register('/dsh-plugin-capabilities/mcp/toggle', 'POST', async (request, response) => {
+      const body = (await readJsonBody(request)) as { id?: unknown; disabled?: unknown; scope?: unknown }
+      if (typeof body.id !== 'string' || typeof body.disabled !== 'boolean') {
+        sendJson(response, 400, { error: 'id and disabled are required' })
+        return
+      }
+      const dir = mcpScopeDir(readScope(body.scope), config.profileDirPath, config.dshHomePath)
+      if (isProduct(body.id) && config.servers) {
+        await config.servers.toggle(body.id, body.disabled)
+        sendJson(response, 200, { ok: true, applied: true })
+        return
+      }
+      const ok = setMcpDisabled(dir, body.id, body.disabled)
+      await respondToMcpMutation(ok, response)
+    }, 500),
+
+    register('/dsh-plugin-capabilities/mcp/remove', 'POST', async (request, response) => {
+      const body = (await readJsonBody(request)) as { id?: unknown; scope?: unknown }
+      if (typeof body.id !== 'string') {
+        sendJson(response, 400, { error: 'id is required' })
+        return
+      }
+      const dir = mcpScopeDir(readScope(body.scope), config.profileDirPath, config.dshHomePath)
+      if (isProduct(body.id)) {
+        sendJson(response, 403, { error: 'Read-only product MCP' })
+        return
+      }
+      const ok = removeMcp(dir, body.id)
+      await respondToMcpMutation(ok, response)
+    }, 500),
+
+    register('/dsh-plugin-capabilities/mcp/check', 'POST', async (request, response) => {
+      const body = (await readJsonBody(request)) as { id?: unknown; scope?: unknown; retry?: boolean }
+      if (typeof body.id !== 'string') {
+        sendJson(response, 400, { error: 'id is required' })
+        return
+      }
+      const scope = readScope(body.scope)
+      const row = listingForSettings().servers.find(item => item.id === body.id && item.scope === scope)
+      const runtime = row && !row.disabled && !row.shadowed ? host.bail('mcp/server-control', row.serverName) : undefined
+      if (!runtime) {
+        sendJson(response, 409, { error: 'MCP server is not active' })
+        return
+      }
+      if (body.retry === true) {
+        sendJson(response, 200, { ok: runtime.retry() })
+        return
+      }
+      const abort = new AbortController()
+      response.once('close', () => abort.abort())
+      const result = await runtime.probe(abort.signal)
+      const clean = result.closeConfirmed && result.cleanupError === undefined
+      sendJson(response, 200, {
+        ok: result.ok && clean,
+        detail: clean ? result.message : result.cleanupError ?? 'MCP probe cleanup incomplete',
+        tools: result.toolNames,
+        truncated: result.truncated,
+      })
+    }, 500),
+
+    register('/dsh-plugin-capabilities/mcp/copy', 'POST', async (request, response) => {
+      const body = (await readJsonBody(request)) as { id?: unknown; scope?: unknown; toScope?: unknown }
+      if (typeof body.id !== 'string') {
+        sendJson(response, 400, { error: 'id is required' })
+        return
+      }
+      const scope = readScope(body.scope)
+      const toScope: McpScope = readScope(body.toScope)
+      if (isProduct(body.id)) {
+        sendJson(response, 403, { error: 'Read-only product MCP' })
+        return
+      }
+      const sourceRow = listMcp(mcpScopeDir(scope, config.profileDirPath, config.dshHomePath)).find(item => item.id === body.id)
+      if (sourceRow === undefined) {
+        sendJson(response, 404, { error: 'server row not found' })
+        return
+      }
+      const input = mcpRowToInput(sourceRow)
+      const invalid = validateMcpInput(input)
+      if (invalid !== null) {
+        sendJson(response, 400, { error: invalid })
+        return
+      }
+      const id = upsertMcp(mcpScopeDir(toScope, config.profileDirPath, config.dshHomePath), input)
+      const applied = await applyPatches()
+      sendJson(response, 200, { ok: true, id, scope: toScope, applied, restartNeeded: !applied })
+    }, 500),
+    register('/dsh-plugin-capabilities/import/scan', 'GET', async (_request, response) => {
+      sendJson(response, 200, {
+        servers: scanAllMcp(),
+        // ServerNames present in either patch layer, so the browser can
+        // grey out existing ones.
+        existing: listingForSettings().servers.map(row => row.serverName),
+      })
+    }, 500),
+
+    register('/dsh-plugin-capabilities/import/apply', 'POST', async (request, response) => {
+      const body = (await readJsonBody(request)) as { items?: unknown; scope?: unknown }
+      const wanted = new Set(
+        (Array.isArray(body.items) ? body.items : [])
+          .filter((item): item is { agent: string; name: string } =>
+            typeof item === 'object' && item !== null && typeof (item as { agent?: unknown }).agent === 'string' && typeof (item as { name?: unknown }).name === 'string')
+          .map(item => `${item.agent}/${item.name}`),
+      )
+      const results: Array<{ name: string; ok: boolean; error?: string }> = []
+      for (const server of scanAllMcp()) {
+        if (!wanted.has(`${server.agent}/${server.name}`)) continue
+        if (listingForSettings().servers.some(row => row.serverName === server.name)) {
+          results.push({ name: server.name, ok: false, error: 'already configured' })
+          continue
         }
-        if (!sameOrigin(request)) {
-          sendJson(response, 403, { error: 'untrusted origin' })
-          return
+        const input: McpInput = {
+          id: '',
+          serverName: server.name,
+          transport: server.transport,
+          ...(server.transport === 'stdio'
+            ? { command: server.command, args: server.args, env: server.env }
+            : { url: server.url, headers: server.headers }),
         }
-        try {
-          const body = (await readJsonBody(request)) as { items?: unknown; scope?: unknown }
-          const wanted = new Set(
-            (Array.isArray(body.items) ? body.items : [])
-              .filter((item): item is { agent: string; name: string } =>
-                typeof item === 'object' && item !== null && typeof (item as { agent?: unknown }).agent === 'string' && typeof (item as { name?: unknown }).name === 'string')
-              .map(item => `${item.agent}/${item.name}`),
-          )
-          const results: Array<{ name: string; ok: boolean; error?: string }> = []
-          for (const server of scanAllMcp()) {
-            if (!wanted.has(`${server.agent}/${server.name}`)) continue
-            if (listingForSettings().servers.some(row => row.serverName === server.name)) {
-              results.push({ name: server.name, ok: false, error: 'already configured' })
-              continue
-            }
-            const input: McpInput = {
-              id: '',
-              serverName: server.name,
-              transport: server.transport,
-              ...(server.transport === 'stdio'
-                ? { command: server.command, args: server.args, env: server.env }
-                : { url: server.url, headers: server.headers }),
-            }
-            const invalid = validateMcpInput(input)
-            if (invalid !== null) {
-              results.push({ name: server.name, ok: false, error: invalid })
-              continue
-            }
-            upsertMcp(mcpScopeDir(readScope(body.scope), config.profileDirPath, config.dshHomePath), input)
-            results.push({ name: server.name, ok: true })
-          }
-          const applied = results.some(item => item.ok) ? await applyPatches() : false
-          sendJson(response, 200, { ok: results.every(item => item.ok), results, applied, restartNeeded: !applied })
-        } catch (error) {
-          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
+        const invalid = validateMcpInput(input)
+        if (invalid !== null) {
+          results.push({ name: server.name, ok: false, error: invalid })
+          continue
         }
-      },
-    }),
+        upsertMcp(mcpScopeDir(readScope(body.scope), config.profileDirPath, config.dshHomePath), input)
+        results.push({ name: server.name, ok: true })
+      }
+      const applied = results.some(item => item.ok) ? await applyPatches() : false
+      sendJson(response, 200, { ok: results.every(item => item.ok), results, applied, restartNeeded: !applied })
+    }, 500),
 
     host.webServer.register({
       kind: 'exact',

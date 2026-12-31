@@ -52,6 +52,11 @@ export function desktopForwarded(request: IncomingMessage): boolean {
  * DNS-rebinding host names stay rejected.
  */
 export function sameOrigin(request: IncomingMessage): boolean {
+  return browserOriginMatches(request)
+}
+
+/** Validate a browser's origin or official desktop-forwarded channel. */
+export function browserOriginMatches(request: IncomingMessage): boolean {
   const origin = request.headers.origin
   const host = request.headers.host
   if (host === undefined) return false

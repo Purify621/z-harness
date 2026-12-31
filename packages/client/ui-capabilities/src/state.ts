@@ -21,7 +21,7 @@ export interface SkillRootEntry {
   /** The source URL (git entries). */
   url?: string
   /** Branch/tag/ref the tarball was pulled from (git entries). */
-  ref?: string
+  ref?: string | undefined
   /** Local path the user pointed at (local entries). */
   path?: string
   /** Scan roots this entry contributes (single-skill repos get a wrapper dir). */

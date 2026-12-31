@@ -42,7 +42,7 @@ function readHeader(block: Buffer): TarHeader | null {
   if (block.every(byte => byte === 0)) return null
   const checksum = octal(block, 148, 8)
   let sum = 0
-  for (let at = 0; at < 512; at++) sum += at >= 148 && at < 156 ? 32 : block[at]
+  for (let at = 0; at < 512; at++) sum += at >= 148 && at < 156 ? 32 : block.readUInt8(at)
   if (sum !== checksum) return null
   const magic = block.toString('utf8', 257, 257 + 6)
   let name = field(block, 0, 100)

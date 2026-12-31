@@ -60,6 +60,7 @@
     "scripts/fixtures/client-package-consumer/**"
   ],
   "references": [
+    { "path": "./packages/client/ui-capabilities/tsconfig.host.json" },
     { "path": "./packages/boot/remote-config" },
     { "path": "./packages/experimental/im-bundle" },
     { "path": "./packages/experimental/im" },

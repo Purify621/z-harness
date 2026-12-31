@@ -69,6 +69,13 @@ const publicNativePackages = new Set([
 ])
 /** Public source home recorded in maintained package manifests. */
 const publishedRepositoryUrl = 'git+https://github.com/deepseek-ai/deepseek-harness.git'
+// The branded, product-only packages are maintained in the fork, not upstream.
+// Restrict this provenance policy to their exact directory and package identities.
+const productRepositoryUrl = 'git+https://github.com/Purify621/z-harness.git'
+const productRepositoryPackages: Readonly<Record<string, string>> = {
+  'packages/client/ui-brand-zharness': '@deepseek-ai/dsh-client-ui-brand-zharness',
+  'packages/client/ui-capabilities': '@deepseek-ai/dsh-client-ui-capabilities',
+}
 /** Packages that participate in the experimental policy. */
 const experimentalPackageDirectory = /^packages\/experimental\/[^/]+$/
 /** Private reference tool run from the repository; it publishes no files. */
@@ -202,6 +209,9 @@ const loaderRows = new Map([
 ])
 
 const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
+  // Product profile compositions and the installed Skills/MCP catalog are runtime assets.
+  '@deepseek-ai/dsh-client-ui-brand-zharness': ['cordis.patch.yml', 'cordis.product.patch.yml'],
+  '@deepseek-ai/dsh-client-ui-capabilities': ['skills', 'market', 'cordis.patch.yml', 'LICENSE'],
   // Tools entry points share error classes and invocation stages through runtime chunks.
   '@deepseek-ai/dsh-tools': ['lib/pipeline.js', 'lib/shared-*.js'],
   // The embedded OAR implementation retains its upstream license.
@@ -581,10 +591,13 @@ export function checkWorkspaceManifest({ dir, manifest }: WorkspaceManifest): st
     if (manifest.publishConfig?.access !== 'public') {
       errors.push(`${label}: release member must set publishConfig.access to "public"`)
     }
+    const expectedRepositoryUrl = manifest.name !== undefined && productRepositoryPackages[dir] === manifest.name
+      ? productRepositoryUrl
+      : publishedRepositoryUrl
     if (manifest.repository?.type !== 'git'
-      || manifest.repository.url !== publishedRepositoryUrl
+      || manifest.repository.url !== expectedRepositoryUrl
       || manifest.repository.directory !== dir) {
-      errors.push(`${label}: release member repository must use ${publishedRepositoryUrl} with directory ${dir}`)
+      errors.push(`${label}: release member repository must use ${expectedRepositoryUrl} with directory ${dir}`)
     }
   } else if (!experimentalPackageDirectory.test(dir) && manifest.private !== true) {
     errors.push(`${label}: package.json must set "private": true`)

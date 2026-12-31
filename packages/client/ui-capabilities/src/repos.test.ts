@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { addGitRepo, addLocalRepo, detectSkillRoots, parseGitHubSource } from './repos.ts'
 import { loadState, removeSkillRoot } from './state.ts'
 import { removeTree } from './rmtree.ts'
+import { tarEntry } from './tar-fixture.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-caps-repos-'))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
@@ -28,25 +29,7 @@ function tarballOf(staging: string): Buffer {
     }
   }
   walk(staging, '')
-  const blocks: Buffer[] = []
-  for (const entry of files) {
-    const header = Buffer.alloc(512)
-    header.write(entry.name, 0, 'utf8')
-    header.write('0000644\0', 100, 'utf8')
-    header.write('0000000\0', 108, 'utf8')
-    header.write('0000000\0', 116, 'utf8')
-    header.write(entry.body.length.toString(8).padStart(11, '0') + '\0', 124, 'utf8')
-    header.write('00000000000\0', 136, 'utf8')
-    header.write('        ', 148, 'utf8')
-    header.write(entry.dir ? '5' : '0', 156, 'utf8')
-    header.write('ustar\0', 257, 'utf8')
-    header.write('00', 263, 'utf8')
-    let sum = 0
-    for (const byte of header) sum += byte
-    header.write(sum.toString(8).padStart(6, '0') + '\0 ', 148, 'utf8')
-    const pad = (512 - (entry.body.length % 512)) % 512
-    blocks.push(Buffer.concat([header, entry.body, Buffer.alloc(pad)]))
-  }
+  const blocks = files.map(entry => tarEntry(entry.name, entry.dir ? null : entry.body))
   blocks.push(Buffer.alloc(1024))
   return gzipSync(Buffer.concat(blocks))
 }

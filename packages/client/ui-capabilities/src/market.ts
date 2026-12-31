@@ -13,52 +13,8 @@ import { fileURLToPath } from 'node:url'
 /** Which catalog a request wants. */
 export type MarketKind = 'skills' | 'mcp'
 
-/** One skill inside a market repository's inventory. */
-export interface MarketSkillItem {
-  name: string
-  description?: string
-  descriptionZh?: string
-}
-
-/** One installable skill repository in the skills index. */
-export interface MarketSkillRepo {
-  id: string
-  name: string
-  nameZh?: string
-  description: string
-  descriptionZh?: string
-  /** Long-form intro for the detail view (falls back to description). */
-  detail?: string
-  detailZh?: string
-  url: string
-  homepage?: string
-  skillCount?: number
-  /** Skill inventory for the market detail view. */
-  skills?: MarketSkillItem[]
-}
-
-/** One installable server in the MCP index. */
-export interface MarketMcpServer {
-  id: string
-  name: string
-  nameZh?: string
-  description: string
-  descriptionZh?: string
-  transport: 'stdio' | 'streamable-http'
-  command?: string
-  args?: string[]
-  envKeys?: string[]
-  url?: string
-  homepage: string
-  category?: string
-  /** Runtime hint shown next to stdio commands (npx / uvx). */
-  runtime?: string
-  /** Tool names the server exposes, for the market detail view. */
-  tools?: string[]
-  /** Long-form intro for the detail view (falls back to description). */
-  detail?: string
-  detailZh?: string
-}
+import type { MarketSkillItem, MarketSkillRepo, MarketMcpServer } from './market-types.ts'
+export type { MarketSkillItem, MarketSkillRepo, MarketMcpServer } from './market-types.ts'
 
 export interface MarketIndex {
   source: 'remote' | 'bundled'
@@ -95,6 +51,15 @@ function parseSkillItems(value: unknown): MarketSkillItem[] | null {
   return out.length > 0 ? out : null
 }
 
+function displayFields(id: string, name: string, description: string, record: Record<string, unknown>) {
+  return {
+    id, name,
+    ...isString(record.nameZh) ? { nameZh: record.nameZh } : {},
+    description,
+    ...isString(record.descriptionZh) ? { descriptionZh: record.descriptionZh } : {},
+  }
+}
+
 function parseSkillsIndex(parsed: unknown): MarketSkillRepo[] | null {
   if (typeof parsed !== 'object' || parsed === null) return null
   const repos = (parsed as { repos?: unknown }).repos
@@ -106,11 +71,7 @@ function parseSkillsIndex(parsed: unknown): MarketSkillRepo[] | null {
     if (!isString(record.id) || !isString(record.name) || !isString(record.description) || !isString(record.url)) continue
     const skills = parseSkillItems(record.skills)
     out.push({
-      id: record.id,
-      name: record.name,
-      ...isString(record.nameZh) ? { nameZh: record.nameZh } : {},
-      description: record.description,
-      ...isString(record.descriptionZh) ? { descriptionZh: record.descriptionZh } : {},
+      ...displayFields(record.id, record.name, record.description, record),
       ...isString(record.detail) ? { detail: record.detail } : {},
       ...isString(record.detailZh) ? { detailZh: record.detailZh } : {},
       url: record.url,
@@ -135,11 +96,7 @@ function parseMcpIndex(parsed: unknown): MarketMcpServer[] | null {
     if (transport === 'stdio' && !isString(record.command)) continue
     if (transport === 'streamable-http' && !isString(record.url)) continue
     out.push({
-      id: record.id,
-      name: record.name,
-      ...isString(record.nameZh) ? { nameZh: record.nameZh } : {},
-      description: record.description,
-      ...isString(record.descriptionZh) ? { descriptionZh: record.descriptionZh } : {},
+      ...displayFields(record.id, record.name, record.description, record),
       transport,
       ...(isString(record.command) ? { command: record.command } : {}),
       ...(isStringArray(record.args) ? { args: record.args } : {}),
