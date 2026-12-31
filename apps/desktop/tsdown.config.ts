@@ -109,6 +109,7 @@ export default defineConfig([
     fixedExtension: false,
     dts: false,
     clean: false,
-    deps: { neverBundle: ['electron'] },
+    // The sandbox has no external workspace modules; inline shared error classes.
+    deps: { neverBundle: ['electron'], alwaysBundle: ['@deepseek-ai/dsh-error'] },
   })),
 ])

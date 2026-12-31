@@ -193,11 +193,12 @@ export function buildGates(
       gates.push(libraryGate(step, step.id === 'host-src' ? ['native', ...step.needs] : step.needs, env))
     }
     // Private product package: esbuild owns lib/; keep it out of workspace tsdown faces.
+    // Its product preflight and Client artifact import the shared Host error package.
     gates.push(pnpmGate(
       'capabilities-bundle',
       'ui-capabilities bundle',
       ['--filter', '@deepseek-ai/dsh-client-ui-capabilities', 'run', 'bundle'],
-      [],
+      ['host-bundle'],
       env,
     ))
     gates.push(pnpmGate('web', 'Web build', ['run', 'build:web'], ['client-bundle', 'capabilities-bundle'], env))

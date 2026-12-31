@@ -29,7 +29,7 @@ const artifactGraph = {
   'desktop-bundle': ['host-bundle'],
   'client-src': ['desktop-bundle'],
   'client-bundle': ['client-src'],
-  'capabilities-bundle': [],
+  'capabilities-bundle': ['host-bundle'],
   'web': ['client-bundle', 'capabilities-bundle'],
 }
 
