@@ -199,9 +199,11 @@ export async function contextFixture(test: TestContext) {
         test.signal.removeEventListener('abort', abort)
       }
     } else {
-      // Desktop composes the Web template's bundles; the CLI reserves the `desktop` name for the Electron Host. The
-      // rows that switch on that name and reach the model read DSH_PRIMARY_RUNTIME, which both sides leave empty.
-      const child = execa(process.execPath, [join(repo, 'apps/cli/lib/bin.js'), '--profile', 'web',
+      // Desktop composes the official Web template's bundles. A custom profile initialized from that shipped
+      // template avoids this fork's name-bound product provider and user-store overlays; the SDK side also runs
+      // the unmodified official composition. Both sides leave DSH_PRIMARY_RUNTIME empty.
+      const child = execa(process.execPath, [join(repo, 'apps/cli/lib/bin.js'), '--profile', 'official-web-parity',
+        '--from-default-profile', 'web',
         '--patch', patch, '--host', '127.0.0.1', '--port', '0', '--no-open'], {
         cwd, env: { ...env, DSH_HOME: join(cwd, 'home') }, extendEnv: false,
         ipc: true, stdin: 'ignore', reject: false, cancelSignal: test.signal, forceKillAfterDelay: 10_000,

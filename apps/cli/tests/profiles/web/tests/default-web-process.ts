@@ -16,6 +16,12 @@ import type { RuntimeRoster } from './runtime-roster.ts'
 
 const repoRoot = fileURLToPath(new URL('../../../../../../', import.meta.url))
 
+/** Test-owned product account; never use the runner's current account. */
+export const webFixtureUser = 'schedule-fixture-user'
+
+/** Official template clone or actual branded Web entry point. */
+export type WebFixtureProfile = 'official' | 'product'
+
 /** Live process whose IPC observer reports independently collected runtime state. */
 interface DefaultWeb {
   root: string
@@ -32,7 +38,7 @@ interface DefaultWeb {
 export async function withDefaultWeb(
   test: TestContext,
   inspect: (app: DefaultWeb) => Promise<void>,
-  options: { patches?: readonly string[]; prepare?: (root: string) => Promise<void> } = {},
+  options: { patches?: readonly string[]; prepare?: (root: string) => Promise<void>; profile?: WebFixtureProfile } = {},
 ): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), 'dsh-web-default-isolation-'))
   let removal: Promise<void> | undefined
@@ -57,11 +63,17 @@ export async function withDefaultWeb(
       name: pathToFileURL(join(root, 'fixtures/runtime-roster-observer.js')).href,
       config: { negativeControl: pathToFileURL(join(repoRoot, 'packages/experimental/client-ui-voice-input/lib/index.js')).href },
     }] }]) + '\n')
+    const profile = options.profile ?? 'product'
+    // The fork attaches product overlays only to its public Web/desktop profile names.
+    // Copy the shipped Web template into a test-owned custom name for official acceptance.
+    const profileArgs = profile === 'official'
+      ? ['--profile', 'official-web-fixture', '--from-default-profile', 'web']
+      : ['--profile', 'web']
     const launch = resolveExampleLaunch({
       srcBin: join(repoRoot, 'apps/cli/src/bin.ts'),
       mode: 'lib',
       configArgs: [
-        '--profile', 'web', ...options.patches?.flatMap(path => ['--patch', path]) ?? [],
+        ...profileArgs, ...options.patches?.flatMap(path => ['--patch', path]) ?? [],
         '--patch', patch, '--host', '127.0.0.1', '--port', '0', '--no-open',
       ],
       env: {
@@ -71,6 +83,8 @@ export async function withDefaultWeb(
         DSH_HOME: join(root, 'home'),
         DSH_AGENTS_HOME: join(root, '.agents'),
         DSH_TELEMETRY_DISABLED: '1',
+        DSH_ZJH_USER_ID: options.profile === 'product' ? webFixtureUser : undefined,
+        QWEN_API_KEY: undefined,
         DEEPSEEK_API_KEY: 'keyless-default-web-no-call',
         NODE_NO_WARNINGS: '1',
       },

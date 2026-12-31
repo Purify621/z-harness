@@ -5,11 +5,11 @@
 
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { DailyScheduleRecord, ScheduleCatalogEntry, ScheduleTask } from '@deepseek-ai/dsh-schedule'
 import { expect, it } from 'vitest'
-import { withDefaultWeb, webGet, webRequest } from './default-web-process.ts'
+import { withDefaultWeb, webGet, webRequest, webFixtureUser, type WebFixtureProfile } from './default-web-process.ts'
 
 const id = 'retained-remote-task' as DailyScheduleRecord['id']
 const sessionId = 'unloaded-owner' as SessionId
@@ -25,7 +25,10 @@ const task = {
   deliveryHistory: { earlierRecordsUnavailable: false, records: [{ ...lastDelivery, prompt: record.prompt }] },
 }
 const source = `${JSON.stringify({ unit: { name: 'schedule', version: 1 }, global: null, tables: { tasks: { [id]: task } } }, null, 2)}\n`
-const sourcePath = (root: string) => join(root, 'home', 'storages', 'schedule.json')
+const otherSource = source.replace(record.title, 'Other fixture account instruction')
+const sourcePath = (root: string, profile: WebFixtureProfile) => profile === 'product'
+  ? join(root, 'home', 'users', webFixtureUser, 'storages', 'schedule.json')
+  : join(root, 'home', 'storages', 'schedule.json')
 const receipt = { ...lastDelivery, targetSessionId: sessionId }
 const historyRequest = { request: { id, limit: 20 } }
 const expectedHistory = {
@@ -44,13 +47,25 @@ const retainedEntry = (title: string) => expect.objectContaining({
 }) as object
 
 /** Seed the existing domain or the exact bytes a preceding Host edited. */
-async function seed(root: string, bytes = source): Promise<void> {
-  await mkdir(join(root, 'home', 'storages'), { recursive: true })
-  await writeFile(sourcePath(root), bytes)
+async function seed(root: string, profile: WebFixtureProfile, bytes = source): Promise<void> {
+  const path = sourcePath(root, profile)
+  await mkdir(dirname(path), { recursive: true })
+  await writeFile(path, bytes)
+  if (profile === 'product') {
+    // A separate account and the official store are not the product user's storage.
+    for (const other of [sourcePath(root, 'official'), join(root, 'home', 'users', 'other-fixture-user', 'storages', 'schedule.json')]) {
+      await mkdir(dirname(other), { recursive: true })
+      await writeFile(other, otherSource)
+    }
+  }
 }
 
-async function readStore(root: string): Promise<string> {
-  return readFile(sourcePath(root), 'utf8')
+async function readStore(root: string, profile: WebFixtureProfile): Promise<string> {
+  if (profile === 'product') {
+    expect(await readFile(sourcePath(root, 'official'), 'utf8')).toBe(otherSource)
+    expect(await readFile(join(root, 'home', 'users', 'other-fixture-user', 'storages', 'schedule.json'), 'utf8')).toBe(otherSource)
+  }
+  return readFile(sourcePath(root, profile), 'utf8')
 }
 
 async function connect(url: string, signal: AbortSignal) {
@@ -70,7 +85,7 @@ async function connect(url: string, signal: AbortSignal) {
   }
 }
 
-it('edits an existing task through built Remote bindings and keeps its identity and seeded history after cold startup', async (test) => {
+it.for(['official', 'product'] as const)('%s: edits an existing task through built Remote bindings and keeps its identity and seeded history after cold startup', async (profile, test) => {
   let persisted: string | undefined
   let renamed: ScheduleCatalogEntry | undefined
   await withDefaultWeb(test, async ({ root, url }) => {
@@ -85,7 +100,7 @@ it('edits an existing task through built Remote bindings and keeps its identity 
     const edited = await rpc('schedule/edit', rename)
     expect(edited).toEqual({ ok: true, value: retainedEntry('Renamed instruction') })
     renamed = (edited as { value: ScheduleCatalogEntry }).value
-    persisted = await readStore(root)
+    persisted = await readStore(root, profile)
     const document = storedUnit(persisted)
     expect(document.unit).toEqual({ name: 'schedule', version: 3 })
     expect(document.global).toBeNull()
@@ -97,14 +112,14 @@ it('edits an existing task through built Remote bindings and keeps its identity 
     expect(await rpc('schedule/edit', rename)).toEqual({ ok: true, value: { id, code: 'schedule_conflict' } })
     expect(await rpc('schedule/edit', { request: { id: 'missing-task', action: 'delete' } }))
       .toEqual({ ok: true, value: { id: 'missing-task', code: 'schedule_not_found' } })
-    expect(await readStore(root)).toEqual(persisted)
-  }, { prepare: root => seed(root) })
+    expect(await readStore(root, profile)).toEqual(persisted)
+  }, { profile, prepare: root => seed(root, profile) })
 
   await withDefaultWeb(test, async ({ root, url }) => {
     const rpc = await connect(url, test.signal)
     expect(await rpc('schedule/catalog', {})).toEqual({ ok: true, value: [renamed] })
     expect(await rpc('schedule/history', historyRequest)).toEqual(expectedHistory)
-    expect(await readStore(root)).toEqual(persisted)
+    expect(await readStore(root, profile)).toEqual(persisted)
     await rpc('session/create', { request: { sessionId, cwd: root } })
     const rrule = 'DTSTART;TZID=Asia/Shanghai:20990101T090000\nRRULE:FREQ=DAILY'
     const replaced = await rpc('schedule/edit', {
@@ -113,30 +128,30 @@ it('edits an existing task through built Remote bindings and keeps its identity 
     expect(replaced).toEqual({
       ok: true, value: expect.objectContaining({ id, title: 'Renamed instruction', scheduledAt: '2099-01-01T01:00:00.000Z' }) as object,
     })
-    const stored = storedUnit(await readStore(root)).tables.tasks[id]!
+    const stored = storedUnit(await readStore(root, profile)).tables.tasks[id]!
     expect(stored.record).toMatchObject({ kind: 'rrule', rrule })
     expect(stored).not.toHaveProperty('sessionId')
     expect(stored).toMatchObject({ target: { kind: 'session', sessionId }, lastDelivery: receipt })
     expect(await rpc('schedule/history', historyRequest)).toEqual(expectedHistory)
-  }, { prepare: root => seed(root, persisted) })
+  }, { profile, prepare: root => seed(root, profile, persisted) })
 })
 
-it('creates and idempotently adopts the explicit Session id bound to existing task data without touching its task files', async (test) => {
+it.for(['official', 'product'] as const)('%s: creates and idempotently adopts the explicit Session id bound to existing task data without touching its task files', async (profile, test) => {
   await withDefaultWeb(test, async ({ root, url }) => {
     const rpc = await connect(url, test.signal)
     // A Schedule request waits for startup to validate the task store.
     const view = await rpc('schedule/view', { request: { id } })
     expect(view).toEqual({ ok: true, value: retainedEntry(record.title) })
-    const retained = await readStore(root)
+    const retained = await readStore(root, profile)
     const create = { request: { sessionId, cwd: root } }
     const expectedCreate = { ok: true, value: { sessionId, agentPreset: 'standard' } }
     expect(await rpc('session/create', create)).toEqual(expectedCreate)
     expect(await rpc('session/create', create)).toEqual(expectedCreate)
     expect(await rpc('schedule/view', { request: { id } })).toEqual(view)
     expect(await rpc('schedule/history', historyRequest)).toEqual(expectedHistory)
-    expect(await readStore(root)).toEqual(retained)
-    expect(await readFile(sourcePath(root), 'utf8')).toBe(source)
-  }, { prepare: root => seed(root) })
+    expect(await readStore(root, profile)).toEqual(retained)
+    expect(await readFile(sourcePath(root, profile), 'utf8')).toBe(source)
+  }, { profile, prepare: root => seed(root, profile) })
 })
 
 /** Read test-owned output without normalizing away the fields asserted below. */
