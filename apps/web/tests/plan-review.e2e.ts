@@ -224,12 +224,12 @@ describe('web e2e: plan review takeover round trip', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plan-review-panel-return'))
     const agent = scaffold.ctx.agents.get(reviewedSession)
     if (agent === undefined) throw new Error('The reviewed Session has no active agent')
-    // The Plugins panel replaces the Conversation and its right Sidebar. The
-    // review arrives while neither is mounted; returning mounts both in one
-    // commit, and the review's automatic open runs before the Sidebar's own
-    // effects. A crash there retires the opener for the rest of the page.
+    // The Plugins panel hides the retained Conversation and replaces its visible right Sidebar.
+    // A review arriving while the Conversation is hidden must still reopen the correct Session.
+    // A crash there retires the opener for the rest of the page.
     await page.getByRole('button', { name: 'Plugins', exact: true }).click()
-    await expect.poll(() => page.locator('[data-composer-input]').count()).toBe(0)
+    await expect.poll(() => page.locator('[data-composer-input]:visible').count()).toBe(0)
+    expect(await page.locator('[data-retained-main="conversation"][hidden] [data-composer-input]').count()).toBe(1)
     const crashes: string[] = []
     const onConsole = (message: ConsoleMessage): void => {
       if (message.type() === 'error' && /slot entry crashed/i.test(message.text())) crashes.push(message.text())
@@ -309,7 +309,8 @@ describe.skipIf(MODE === 'record')('web e2e: pending plan review across Sidebar 
 
   async function showPlugins(): Promise<void> {
     await page.getByRole('button', { name: 'Plugins', exact: true }).click()
-    await expect.poll(() => page.locator('[data-composer-input]').count(), { timeout: 10_000 }).toBe(0)
+    await expect.poll(() => page.locator('[data-composer-input]:visible').count(), { timeout: 10_000 }).toBe(0)
+    expect(await page.locator('[data-retained-main="conversation"][hidden] [data-composer-input]').count()).toBe(1)
   }
 
   /** Deliver a plan review to one Session, run the scenario, and withdraw the review. */

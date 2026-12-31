@@ -7,7 +7,12 @@ import { compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMod
 async function geometry(page: Page) {
   return page.evaluate(() => {
     const bottom = document.querySelector<HTMLElement>('[data-shell-bottom]')!
-    const main = document.querySelector('[data-slot="main"]')!.parentElement!
+    // The retained conversation and visible panel are children of one stable main frame.
+    // Slot elements use display: contents; measure the frame that owns their geometry.
+    const retained = document.querySelector('[data-retained-main="conversation"]')!
+    const main = retained.parentElement!
+    const visibleSeats = [...main.children].filter(element => element.getBoundingClientRect().height > 0)
+    if (visibleSeats.length !== 1) throw new Error('Expected one visible main seat while retaining the conversation')
     const sidebar = document.querySelector('[data-slot="sidebar"]')!.parentElement!
     const rect = (element: Element) => {
       const box = element.getBoundingClientRect()
@@ -60,6 +65,10 @@ it('reserves bottom content height without remounting it on main-panel navigatio
       expected.push(`grown: ${JSON.stringify(await check(360))}`)
       await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
       await page.locator('[data-plugin-panel]').waitFor()
+      const retained = page.locator('[data-retained-main="conversation"]')
+      expect(await retained.getAttribute('hidden')).not.toBeNull()
+      expect(await retained.locator('[data-slot="main"]').count()).toBe(1)
+      expect(await retained.isVisible()).toBe(false)
       expect(await input.inputValue()).toBe('Retained across main panels')
       expect(await input.evaluate((element, previous) => element === previous, original)).toBe(true)
       await original?.dispose()

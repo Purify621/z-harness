@@ -13,6 +13,14 @@ export const DIST_INDEX = fileURLToPath(new URL('../dist/index.html', import.met
 
 export const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url))
 
+/** Test-owned name of an official Web template clone. */
+export const OFFICIAL_WEB_PROFILE_NAME = 'official-web-browser'
+
+/** Launch the shipped upstream Web template without the fork's name-bound product overlay.
+ * Use only in official Web browser fixtures; product-isolation tests exercise the actual named Web profile.
+ */
+export const OFFICIAL_WEB_PROFILE_ARGS = ['--profile', OFFICIAL_WEB_PROFILE_NAME, '--from-default-profile', 'web'] as const
+
 /** A visible control, including controls that declare no native window region. */
 interface WindowControlBox extends Omit<RegionRect, 'draggable'> {
   /** Sample points where the browser hit test reaches this control or its content. */

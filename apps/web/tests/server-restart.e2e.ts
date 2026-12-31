@@ -8,12 +8,13 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { expect, it, onTestFailed, onTestFinished } from 'vitest'
-import { REPO_ROOT, newEnglishPage, saveFailureShot, writeComposerDraft } from './support.ts'
+import { OFFICIAL_WEB_PROFILE_ARGS, OFFICIAL_WEB_PROFILE_NAME, REPO_ROOT, newEnglishPage, saveFailureShot, writeComposerDraft } from './support.ts'
 
 class RestartableServer {
   private child: ChildProcess | undefined
   private closed: Promise<void> | undefined
   private output = ''
+  private profileInitialized = false
   readonly startupBlocked = Promise.withResolvers<undefined>()
 
   constructor(private readonly world: string, private readonly modelUrl: string) {}
@@ -23,7 +24,10 @@ class RestartableServer {
     this.output = ''
     const ready = Promise.withResolvers<string>()
     const child = spawn(process.execPath, [
-      join(REPO_ROOT, 'apps/cli/lib/bin.js'), '--profile', 'web',
+      join(REPO_ROOT, 'apps/cli/lib/bin.js'),
+      // --from-default-profile creates/replaces the template. Never reset a persisted
+      // test profile during the restart this fixture is explicitly verifying.
+      ...this.profileInitialized ? ['--profile', OFFICIAL_WEB_PROFILE_NAME] : OFFICIAL_WEB_PROFILE_ARGS,
       '--patch', fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)),
       '--patch', fileURLToPath(new URL('./fixtures/restart-startup.overlay.yml', import.meta.url)),
       '--no-open', '--port', String(port),
@@ -57,8 +61,11 @@ class RestartableServer {
       })
     })
     const timer = setTimeout(() => { ready.reject(new Error('Server readiness timed out\n' + this.logs())) }, 30_000)
-    try { return await ready.promise }
-    finally { clearTimeout(timer) }
+    try {
+      const url = await ready.promise
+      this.profileInitialized = true
+      return url
+    } finally { clearTimeout(timer) }
   }
 
   async stop(): Promise<void> {

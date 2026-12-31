@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { materializeTlsFixture } from '../../../packages/host/webserver/tests/tls-fixture.ts'
-import { REPO_ROOT } from './support.ts'
+import { OFFICIAL_WEB_PROFILE_ARGS, REPO_ROOT } from './support.ts'
 
 /** One real CLI process, including its private persistence and certificate directory. */
 export interface RemoteConnectionFixture {
@@ -85,7 +85,7 @@ export async function launchRemoteConnectionFixture(secure: boolean, ticketLifet
     delete env.DEEPSEEK_API_KEY
     delete env.DEEPSEEK_BASE_URL
     const processHandle = spawn(process.execPath, [
-      bin, 'web',
+      bin, ...OFFICIAL_WEB_PROFILE_ARGS,
       '--patch', join(REPO_ROOT, 'apps/web/tests/pin-browse-picker.overlay.yml'),
       '--patch', overlay,
       '--no-open', '--host', '127.0.0.1', '--port', '0',

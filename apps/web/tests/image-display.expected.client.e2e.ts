@@ -141,7 +141,7 @@ it('accepts pasted images into the composer rail in order and removes them', asy
   expect(files.textContent).toContain('notes.txt')
 })
 
-it('accepts a whole-page drop under the limits-labeled overlay and refuses an over-limit batch at intake', async () => {
+it('accepts a whole-page drop under the limits-labeled overlay and keeps only the over-limit batch images that fit at intake', async () => {
   // The first-run Preview Notice is a modal dialog; while one is open, files dragged over the page are not
   // offered to the composer behind it. This case is about the composer's intake, so the notice starts acknowledged.
   const remote = mountAssembledApp({ remote: { welcomeAcknowledged: true } })
@@ -171,9 +171,8 @@ it('accepts a whole-page drop under the limits-labeled overlay and refuses an ov
   }, { timeout: 5_000 })
   expect(screen.queryByRole('status')).toBeNull()
 
-  // An intake that would exceed the projected per-message count is refused as
-  // a whole batch at add time: the banner names the limit and the rail keeps
-  // only the previously accepted thumbnail — no submit-time rollback.
+  // The product keeps the images that still fit, in order, and announces the
+  // skipped count at intake. Existing attachments must not be lost or exceed the cap.
   const batch = Array.from({ length: 20 }, (_, i) =>
     new File([new Uint8Array([137, 80, 78, 71])], `bulk-${String(i)}.png`, { type: 'image/png' }))
   fireEvent.paste(textarea, {
@@ -182,11 +181,22 @@ it('accepts a whole-page drop under the limits-labeled overlay and refuses an ov
       getData: () => '',
     },
   })
-  const limitMessage = 'A message can include up to 20 images'
+  const limitMessage = 'A message can include up to 20 images. Added 19; 1 left out'
   const banner = await screen.findByText(limitMessage)
   expect(banner.closest('[role="alert"]')).not.toBeNull()
-  const rail = document.querySelector('[role="group"][aria-label="Pending attachments"]')
-  expect([...(rail?.querySelectorAll('img') ?? [])]).toHaveLength(1)
+  const accepted = ['dropped.png', ...batch.slice(0, 19).map(file => file.name)]
+  const railNames = () => [...(document.querySelector('[role="group"][aria-label="Pending attachments"]')?.querySelectorAll('img') ?? [])]
+    .map(img => img.getAttribute('alt'))
+  await waitFor(() => { expect(railNames()).toEqual(accepted) })
+  const overflow = batch.at(-1)!
+  fireEvent.paste(textarea, {
+    clipboardData: {
+      items: [{ kind: 'file', type: 'image/png', getAsFile: () => overflow }],
+      getData: () => '',
+    },
+  })
+  expect((await screen.findByText('A message can include up to 20 images')).closest('[role="alert"]')).not.toBeNull()
+  expect(railNames()).toEqual(accepted)
 })
 
 it('renders a host dimension rejection with the projected 2000px limit', async () => {

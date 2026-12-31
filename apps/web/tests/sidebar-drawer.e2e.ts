@@ -260,7 +260,7 @@ it('overlays the conversation and closes after navigation without losing its sid
       await expect.poll(() => frame.getAttribute('data-sidebar-collapsed')).toBe('true')
       const sidebar = page.locator('[data-slot="sidebar"]')
       const original = await sidebar.elementHandle()
-      const main = page.locator('[data-slot="main"]').locator('..')
+      const main = page.locator('[data-retained-main="conversation"]').locator('..')
       const closed = await main.boundingBox()
       // A long test-owned duration keeps the transition available until its
       // animation clock is sampled and finished explicitly.
