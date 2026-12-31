@@ -7,7 +7,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, afterEach, describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Include, { type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
@@ -465,7 +465,7 @@ describe('boot with user patches', () => {
     const home = join(dir, 'home')
     const productPatch = new URL('../../../client/ui-brand-zharness/cordis.product.patch.yml', import.meta.url)
     const ids = ['session-search-sqlite', 'session-persistence-jsonl', 'storage-json']
-    const patches = loadOverlayPatches(NAME, productPatch.pathname).filter(row => ids.includes(row.id ?? ''))
+    const patches = loadOverlayPatches(NAME, fileURLToPath(productPatch)).filter(row => ids.includes(row.id ?? ''))
     expect(patches).toHaveLength(3)
     writeFileSync(join(dir, 'capture.mjs'), 'export function apply() {}\n')
     writeFileSync(join(dir, 'cordis.yml'), ids.map(id => `- id: ${id}\n  name: ./capture.mjs\n`).join(''))

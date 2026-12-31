@@ -44,7 +44,7 @@
 }
 
 .remove:focus-visible {
-  outline: 2px solid currentColor;
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color);
 }
 
 @media (pointer: coarse) {

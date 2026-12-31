@@ -5,7 +5,7 @@ import { CapabilitiesSection } from './CapabilitiesSection.tsx'
 import type { McpInjected, McpRow, McpScope } from './McpTab.tsx'
 import type { RootRowView, SkillsInjected, SkillRowView } from './SkillsTab.tsx'
 import { CapabilitiesClientError } from './errors.ts'
-import { zh, en } from './locales.ts'
+import { zh, en, ja, es, fr, de, ru, pt } from './locales.ts'
 
 /** Locale dictionary namespace owned by this plugin. */
 export const NS = 'settings.pluginCapabilities'
@@ -23,7 +23,7 @@ interface SlotsService {
 
 /** Minimal structural subset of the locale service. */
 interface LocaleService {
-  register(namespace: string, dicts: { zh: Record<string, string>; en: Record<string, string> }): unknown
+  register(namespace: string, dicts: Record<string, Record<string, string>>): unknown
   bind(namespace: string): Translate
 }
 
@@ -100,7 +100,7 @@ export interface ImportOutcomeView {
 }
 
 export function apply(ctx: CapabilitiesClientContext): void {
-  ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ui-capabilities: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-capabilities: dictionaries')
   const t = ctx.locale.bind(NS)
 
   const wsQuery = (workspace?: string): string =>

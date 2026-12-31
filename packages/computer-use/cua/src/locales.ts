@@ -53,7 +53,7 @@ export const ru = {
   question: 'Разрешить агенту управлять этим приложением через Computer Use?',
   detail: 'После разрешения агент сможет просматривать это приложение и управлять им. Управлять разрешениями приложений можно в любое время в настройках.',
   sessionDetail: 'После разрешения агент сможет просматривать это приложение и управлять им в этом сеансе.',
-  approve: 'Разрешить для этого сеанса',
+  approve: 'Разрешить для этой сессии',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */

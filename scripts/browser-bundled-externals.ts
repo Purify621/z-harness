@@ -80,6 +80,25 @@ export function browserSourceAliases(root: string): { find: RegExp; replacement:
   })
 }
 
+/** The product capability package ships its existing esbuild closure rather than tsdown. */
+async function collectCapabilityBundle(dir: string, workspaceNames: ReadonlySet<string>, seen: Set<string>): Promise<void> {
+  const config = await import(pathToFileURL(resolve(dir, 'scripts/client-build-options.mjs')).href) as { clientBuildOptions: { external: string[] } }
+  const esbuildPath = createRequire(resolve(dir, 'package.json')).resolve('esbuild')
+  const esbuild = await import(pathToFileURL(esbuildPath).href) as {
+    build(options: object): Promise<{ metafile: { inputs: Record<string, { imports: { path: string; external?: boolean }[] }> } }>
+  }
+  const { metafile } = await esbuild.build({ ...config.clientBuildOptions, external: [...config.clientBuildOptions.external, ...workspaceNames], write: false, metafile: true, logLevel: 'silent' })
+  for (const [input, { imports }] of Object.entries(metafile.inputs)) {
+    if (browserPackageOfFile(resolve(dir, input)) !== undefined) continue
+    for (const dependency of imports) {
+      // External loader-platform modules are not part of the bundled artifact.
+      if (dependency.external === true) continue
+      const owner = browserPackageOfFile(resolve(dir, dependency.path))
+      if (owner !== undefined && !workspaceNames.has(owner)) seen.add(owner)
+    }
+  }
+}
+
 async function collectClientBundles(
   root: string,
   manifests: ReadonlyMap<string, Manifest>,
@@ -89,6 +108,10 @@ async function collectClientBundles(
   for (const [manifestPath, manifest] of manifests) {
     if (manifest.private === true || manifest.dsh?.client === undefined) continue
     const dir = dirname(manifestPath)
+    if (manifest.name === '@deepseek-ai/dsh-client-ui-capabilities') {
+      await collectCapabilityBundle(dir, workspaceNames, seen)
+      continue
+    }
     const loaded = await import(pathToFileURL(resolve(dir, 'tsdown.config.ts')).href) as { default: UserConfigExport }
     const factory = await loaded.default
     const configured = typeof factory === 'function' ? await factory({ env: {} }, { ci: false }) : factory

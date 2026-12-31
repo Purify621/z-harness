@@ -7,7 +7,8 @@
  */
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-import { createClientTest, type TestClient, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
+import { ClientRoster, createClientTest, type TestClient, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
+import cuaManifest from '../../../computer-use/cua/package.json' with { type: 'json' }
 import { inject } from '../src/client/index.ts'
 import type { SettingsRootInjected } from '../src/client/shell-contract.ts'
 import { createSettingsShellStore } from '../src/client/shell-store.ts'
@@ -17,6 +18,11 @@ import type { DesktopUpdatePresentation } from '../src/types.ts'
 const SELF = '@deepseek-ai/dsh-client-ui-settings-general'
 const SIDEBAR = '@deepseek-ai/dsh-client-ui-sidebar'
 const it = createClientTest({ roster: webApp })
+// Exercise the real CUA Client registration on every host, without a native provider.
+const cuaRoster = webApp.rows.some(row => row.name === cuaManifest.name) ? webApp : ClientRoster.of([
+  ...webApp.rows, { name: cuaManifest.name, inject: cuaManifest.dsh.client.inject, immediately: false },
+])
+const withCua = createClientTest({ roster: cuaRoster })
 const withoutSettingsAccess = createClientTest({ roster: webApp }, { access: action => action !== 'settings/describe' })
 /** The whole roster's first boot pays the cold module transform of every plugin package. */
 const COLD_BOOT_TIMEOUT_MS = 60_000
@@ -77,6 +83,11 @@ describe('ui-settings-general shell', () => {
     expect(c.ctx.slots.entries('sidebar.toggle.badge')).toHaveLength(0)
     publish!({ phase: 'error', version: status.version, failure: 'install' })
     expect(row.hooks.desktopUpdate.getSnapshot().presentation).toEqual(status)
+  }, COLD_BOOT_TIMEOUT_MS)
+
+  withCua('registers the Computer Use section when the CUA Client is present', async ({ start }) => {
+    const c = await start()
+    expect(injectedOf(c).hooks.sections.getSnapshot().map(row => row.id)).toContain('computer-use')
   }, COLD_BOOT_TIMEOUT_MS)
 
   it('declares its services', () => {

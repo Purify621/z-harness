@@ -30,6 +30,11 @@
   margin-top: 8px;
 }
 
+.category {
+  border-radius: 999px;
+  corner-shape: round;
+}
+
 .category,
 .example {
   display: inline-flex;
@@ -38,8 +43,7 @@
   gap: 8px;
   min-height: 32px;
   padding: 5px 13px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 999px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -84,7 +88,7 @@
 
 .category:focus-visible,
 .example:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color);
   outline-offset: 2px;
 }
 
