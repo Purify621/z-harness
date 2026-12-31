@@ -157,7 +157,7 @@ describe('COS page placeholder', () => {
   })
 
   it('does not reveal the native page when a covering dialog appears during its first show', async () => {
-    const pending = Promise.withResolvers<void>()
+    const pending = Promise.withResolvers<undefined>()
     const bridge = {
       show: vi.fn(async () => {}).mockReturnValueOnce(pending.promise),
       setBounds: vi.fn(async () => {}),
@@ -174,7 +174,7 @@ describe('COS page placeholder', () => {
       expect(bridge.show).toHaveBeenCalledOnce()
       document.body.append(dialog)
       await act(async () => { await Promise.resolve() })
-      await act(async () => { pending.resolve(); await Promise.resolve() })
+      await act(async () => { pending.resolve(undefined); await Promise.resolve() })
       expect(bridge.setBounds).not.toHaveBeenCalled()
       expect(bridge.hide).toHaveBeenCalledOnce()
       expect(view.getByRole('status').textContent).toBe('cos.loading')

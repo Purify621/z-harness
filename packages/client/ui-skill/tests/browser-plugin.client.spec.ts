@@ -489,9 +489,10 @@ describe('pick lands plain text', () => {
   })
 
   it('leaves a catalog failure retryable with a new submission', async () => {
-    const { source } = await bench(() => Promise.reject(new Error('offline')))
+    const cause = new Error('offline')
+    const { source } = await bench(() => Promise.reject(cause))
     await expect(source.codec?.serialize('/deploy', new AbortController().signal, proj('s1')))
-      .rejects.toMatchObject({ code: 'SKILL_REFERENCE_CHECK_FAILED', message: 'reference.checkFailed', cause: expect.any(Error) })
+      .rejects.toMatchObject({ code: 'SKILL_REFERENCE_CHECK_FAILED', message: 'reference.checkFailed', cause })
   })
 })
 
