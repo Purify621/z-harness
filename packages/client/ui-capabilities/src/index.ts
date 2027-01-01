@@ -20,6 +20,7 @@ import { mountCapabilitiesRoutes } from './routes.ts'
 import { loadState } from './state.ts'
 import { packagedSkillsDir } from './skills.ts'
 import type { CapabilitiesHost } from './types.ts'
+import { mountMemory } from './memory-host.ts'
 
 export const name = '@deepseek-ai/dsh-client-ui-capabilities'
 
@@ -29,6 +30,8 @@ export interface Config {
   profile?: string
   /** Enable the product-owned catalog in branded profiles. */
   product?: boolean
+  /** Optional signed-in account memory settings. */
+  memory?: Parameters<typeof mountMemory>[2] | false
 }
 
 export const inject = ['webServer', 'skills']
@@ -76,6 +79,7 @@ export function apply(ctx: Context, config?: Config): void {
   const product = config?.product ? loadProduct(brand) : undefined
   ctx.inject(['webServer', 'skills'], (hostCtx: Context) => {
     if (!isCapabilitiesHost(hostCtx)) throw new HarnessError('capabilities host services are unavailable', 'INVALID_CAPABILITIES_HOST')
+    if (config?.memory) mountMemory(hostCtx, hostCtx, config.memory)
     const sources = mountSources(hostCtx.skills, dshHomeDir(), brand)
     hostCtx.effect(() => () => { sources.dispose() }, 'ui-capabilities: source selection')
     const modules = product && mountModulePolicy(hostCtx.skills, product, brand)

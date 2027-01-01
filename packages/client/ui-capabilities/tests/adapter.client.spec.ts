@@ -4,11 +4,12 @@ import { isValidElement, type ComponentProps } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { apply, NS, type CapabilitiesSectionProps } from '../src/client/index.ts'
 import { CapabilitiesSection } from '../src/client/CapabilitiesSection.tsx'
+import { MemorySection } from '../src/client/MemorySection.tsx'
 
 afterEach(() => { vi.unstubAllGlobals() })
 
 function register() {
-  let component: ((props: CapabilitiesSectionProps) => unknown) | undefined
+  const components = new Map<string, (props: CapabilitiesSectionProps) => unknown>()
   const dict = vi.fn<(namespace: string, dicts: Record<string, Record<string, string>>) => void>()
   const meta = vi.fn<(metadata: Record<string, unknown>) => void>()
   apply({
@@ -16,19 +17,33 @@ function register() {
     locale: { register: dict, bind: () => key => key },
     slots: {
       inject: (slot, callback) => { expect(slot).toBe('settings.section'); callback() },
-      register: (value, render) => { meta(value); component = render },
+      register: (value, render) => {
+        meta(value)
+        if (typeof value.id !== 'string') throw new Error('Missing settings slot id')
+        components.set(value.id, render)
+      },
     },
   })
   expect(dict.mock.calls[0]?.[0]).toBe(NS)
   const dictionaries = dict.mock.calls[0]![1]
   expect(Object.keys(dictionaries).sort()).toEqual(['de', 'en', 'es', 'fr', 'ja', 'pt', 'ru', 'zh'])
-  for (const dictionary of Object.values(dictionaries)) expect(dictionary.sectionNav).toBeTruthy()
+  for (const dictionary of Object.values(dictionaries)) {
+    expect(dictionary.sectionNav).toBeTruthy()
+    expect(dictionary.memoryTitle).toBeTruthy()
+  }
   expect(meta).toHaveBeenCalledWith(expect.objectContaining({ name: 'settings.section', id: 'capabilities', locale: NS }))
-  expect((meta.mock.calls[0]![0] as { label: () => string }).label()).toBe('sectionNav')
-  const element = component?.({ close: () => {}, t: key => key })
+  expect(meta).toHaveBeenCalledWith(expect.objectContaining({ name: 'settings.section', id: 'product-memory', locale: NS }))
+  const capabilityMeta = meta.mock.calls.find(([value]) => value.id === 'capabilities')?.[0]
+  const memoryMeta = meta.mock.calls.find(([value]) => value.id === 'product-memory')?.[0]
+  expect((capabilityMeta as { label: () => string }).label()).toBe('sectionNav')
+  expect((memoryMeta as { label: () => string }).label()).toBe('memoryTitle')
+  const element = components.get('capabilities')?.({ close: () => {}, t: key => key })
   if (!isValidElement<ComponentProps<typeof CapabilitiesSection>>(element)) throw new Error('Missing capabilities settings slot')
   expect(element.type).toBe(CapabilitiesSection)
-  return element.props
+  const memory = components.get('product-memory')?.({ close: () => {}, t: key => key })
+  if (!isValidElement<ComponentProps<typeof MemorySection>>(memory)) throw new Error('Missing memory settings slot')
+  expect(memory.type).toBe(MemorySection)
+  return { ...element.props, memoryRequest: memory.props.request }
 }
 
 it('sends only scoped, encoded requests and does not restart the desktop-owned host', async () => {
@@ -99,4 +114,13 @@ it('reports host errors without conflating HTTP status and readable messages, an
   fetchMock.mockRejectedValueOnce(new Error('host socket closed'))
   await expect(mcp.restart()).resolves.toBeUndefined()
   expect(fetchMock).toHaveBeenLastCalledWith('/dsh-plugin-capabilities/restart', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+})
+
+it('registers a separate memory settings slot and sends its scoped account operations to the Host', async () => {
+  const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ enabled: true, rows: [] })))
+  vi.stubGlobal('fetch', fetchMock)
+  const { memoryRequest } = register()
+  await expect(memoryRequest({ op: 'list' })).resolves.toMatchObject({ enabled: true, rows: [] })
+  expect(fetchMock).toHaveBeenCalledOnce()
+  expect(fetchMock).toHaveBeenCalledWith('/dsh-plugin-capabilities/memory', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"op":"list"}' })
 })

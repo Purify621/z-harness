@@ -61,6 +61,25 @@ function read(path: string) {
   return object(JSON.parse(readFileSync(path, 'utf8')), path)
 }
 
+function productEndpoints(brand: string): Record<string, unknown> {
+  const base = object(read(join(brand, 'services.json')).mcpEndpoints, 'mcpEndpoints')
+  const overlayPath = join(brand, 'mcp-endpoints.json')
+  if (!existsSync(overlayPath)) return base
+  const extra = read(overlayPath)
+  for (const [key, value] of Object.entries(extra)) {
+    if (Object.hasOwn(base, key) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key)) {
+      throw new HarnessError('Invalid or duplicate supplemental MCP endpoint ' + key, 'INVALID_PRODUCT_MCP')
+    }
+    const address = label(value, key)
+    if (!URL.canParse(address)) throw new HarnessError('Invalid supplemental MCP endpoint ' + key, 'INVALID_PRODUCT_MCP')
+    const url = new URL(address)
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+      throw new HarnessError('Invalid supplemental MCP endpoint ' + key, 'INVALID_PRODUCT_MCP')
+    }
+  }
+  return { ...base, ...extra }
+}
+
 /**
  * Validate the selected modules and return only their distributable files.
  * @param brand Absolute product resource directory.
@@ -144,7 +163,7 @@ export function loadProduct(brand: string): ProductCatalog {
       fieldsOf(server, manifestPath + ' mcp', ['serverName', 'transport', 'endpoint', 'headers', 'expandTemplates', 'toolLoading'])
       const serverName = label(server.serverName, id + ' serverName')
       const endpoint = label(server.endpoint, serverName + ' endpoint')
-      endpoints ??= object(read(join(brand, 'services.json')).mcpEndpoints, 'mcpEndpoints')
+      endpoints ??= productEndpoints(brand)
       const address = label(endpoints[endpoint], endpoint)
       const url = new URL(address)
       catalog.endpoints.set(endpoint, address)

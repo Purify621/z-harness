@@ -23,7 +23,7 @@ Browse, import, edit, and disable skills in 智界 Settings, and manage MCP serv
 <a id="use-this-package"></a>
 ## Use this package
 
-Manage Skills and MCP in product Settings. The Host serves `/dsh-plugin-capabilities/*` routes; the Client registers two tabs in `settings.section`. After an MCP patch is written, the Host uses `hmr.runExclusive()` and `hmr.reconcileProfile()` to recompose online. If HMR is unavailable or requires restart, the page reports that changes take effect after restart.
+Manage Skills and MCP in product Settings. The Host serves `/dsh-plugin-capabilities/*` routes; the Client registers Skills and MCP tabs plus a separate Memory settings entry in `settings.section`. After an MCP patch is written, the Host uses `hmr.runExclusive()` and `hmr.reconcileProfile()` to recompose online. If HMR is unavailable or requires restart, the page reports that changes take effect after restart.
 
 The product overlay in `ui-brand-zharness` inserts this package and disables `ui-plugin-manager`, including the sidebar Plugins entry and third-party plugin installation entry. Toast messages provide feedback without shifting layout.
 
@@ -38,6 +38,19 @@ Skill sources are filtered before duplicate-name precedence and direct lookup. E
 When the Zhibian source is selected, the skills page can filter by business module. Lists hide source prefixes already identified by the active filter. The MCP tab counts connected, reconnecting, and failed servers, showing connection tests or retry actions according to state.
 
 Paste, manual configuration, and import modes share the MCP page. Format a single JSON configuration, check it, and save it. Closing or switching Settings can preserve an unsaved draft. The list displays the most recently read runtime status and refreshes during connection or retry. Connection testing opens an independent connection using the effective configuration and lists tools; a local command starts another process. Stopped, disabled, or shadowed configurations cannot be tested.
+
+<a id="local-memory"></a>
+### Local memory
+
+After signing in, open Settings → Memory. Memory is enabled by default. Search, filter by category or project, add, edit, pin, or delete saved facts. Sources indicate manual edits or chat confirmation. Chat requests to save, correct or forget facts show an approval with the content and scope before writing. Each fact is limited to 300 UTF-16 code units. Do not enter credentials; detection rejects common credential formats but cannot identify every secret.
+
+Data resides in `$DSH_HOME/users/<userId>/memory/memory.sqlite`. Schema version 2 preserves version 1 entries and adds summaries and custom instructions. Global facts are shared within the account; project facts match the active working directory only. Settings can manage all projects for the current account. Turning memory off disables recall, summarization and adding or editing facts, while viewing, deletion and clearing remain available. Clearing removes the current account's stored facts and summaries, not history, previously recorded model context, or custom instructions.
+
+Memory summaries default to the global scope, or a selected project. The first enabled view, a stale cache, or manual refresh sends saved facts in the selected scope to the configured default model. Summaries are cached locally by category with expandable sources. Changes invalidate the relevant scope. If the model is unavailable and there is no cache, grouped original facts are shown. A correction sends the correction request and selected scope to the default model; only one fact is changed after preview and confirmation. `memory.summaryTimeoutMs` defaults to 60,000 ms.
+
+When a root conversation receives user input, keyword and adjacent Chinese character retrieval may send relevant and pinned facts to the configured model. `memory.hits` defaults to 10, and `memory.budgetBytes` defaults to 3,000 UTF-8 bytes. Repeated recall is deduplicated until compaction resets the state. Models can query with `memory_search` and propose changes with `memory_save`, `memory_update` and `memory_forget`. Stale edits or clear requests are rejected; reload and review before retrying.
+
+After building, `node --test apps/web/tests/product-memory.smoke.mjs` runs a temporary account and local mock model to verify cross-chat recall, summary caching and fallback, correction approval and custom instructions. Playwright Chromium can be selected with `DSH_MEMORY_CHROMIUM`.
 
 After a source change, run:
 

@@ -34,6 +34,23 @@ describe('V4 source admission', () => {
     expect(restore(source)).toEqual(migrated)
   })
 
+  it('preserves product-memory snapshot attribution in all existing message source slots without the producer', () => {
+    const source = { kind: 'product-memory', form: 'snapshot', sections: [{ name: 'product-memory', text: 'Advisory fact.' }] }
+    const message = event(source).data
+    const rows = [
+      event(source),
+      { type: 'developer/message', seq: 0, time: 1, data: { message } },
+      { type: 'agent/inbox/spliced', seq: 0, time: 1, data: { inserted: [message] } },
+      { type: 'session/title-llm-request', seq: 0, time: 1, data: { messages: [message] } },
+    ]
+    for (const row of rows) {
+      const before = JSON.stringify(row)
+      expect(() => { assertV4SourceRowAdmission(row) }).not.toThrow()
+      expect(JSON.stringify(row)).toBe(before)
+    }
+    expect(restore(source).events[0]?.data).toMatchObject({ source })
+  })
+
   it('rejects missing, malformed, empty, and retired source kinds', () => {
     for (const source of [null, [], {}, { kind: '' }, { kind: 1 }, { kind: 'plugin', plugin: 'compact' }]) {
       expect(() => restore(source)).toThrow(/producer-owned source kind/)

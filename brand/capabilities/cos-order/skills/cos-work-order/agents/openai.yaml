@@ -1,0 +1,5 @@
+interface:
+  display_name: "生产工单"
+  short_description: "查询工单进度与执行证据，并在确认后办理领退料、报工和结单"
+  default_prompt: "使用 $cos-work-order 查看这张工单现在的进度和物料情况。"
+  kind: write

@@ -1,0 +1,21 @@
+{
+  "id": "cos-equ",
+  "name": "设备管理",
+  "version": "1.0.0",
+  "mcp": [
+    {
+      "serverName": "cos-equ",
+      "transport": "streamable-http",
+      "endpoint": "cos-equ",
+      "headers": {
+        "Authorization": "${credential:COS_TOKEN}"
+      },
+      "expandTemplates": true,
+      "toolLoading": "on-demand"
+    }
+  ],
+  "skills": {
+    "directory": "./skills",
+    "autoDiscover": true
+  }
+}

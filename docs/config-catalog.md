@@ -757,6 +757,8 @@ export interface Config {
   profile?: string
   /** Enable the product-owned catalog in branded profiles. */
   product?: boolean
+  /** Optional signed-in account memory settings. */
+  memory?: Parameters<typeof mountMemory>[2] | false
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-capabilities -->

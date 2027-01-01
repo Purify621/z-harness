@@ -21,10 +21,14 @@ afterEach(async () => {
 })
 
 describe('uninstalled producer attribution', () => {
-  it.each(['user', 'developer'] as const)('preserves %s source metadata through decoding, adoption and derivation', (role) => {
+  const sources = [
+    { kind: 'external-attribution', location: { file: 'notes.txt', lines: [2, 5] }, enabled: false },
+    { kind: 'product-memory', form: 'snapshot', sections: [{ name: 'product-memory', text: 'Retain this context.' }] },
+  ]
+  const cases = (['user', 'developer'] as const).flatMap(role => sources.map(source => ({ role, source })))
+  it.each(cases)('preserves $role source $source.kind through decoding, adoption and derivation', ({ role, source }) => {
     const message = {
-      id: 'attributed-message', role,
-      source: { kind: 'external-attribution', location: { file: 'notes.txt', lines: [2, 5] }, enabled: false },
+      id: 'attributed-message', role, source,
       content: [{ type: 'text', text: 'Retain this context.' }],
     }
     const input: SessionFormatEvent[] = [

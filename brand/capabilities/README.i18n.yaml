@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write brand/capabilities/README.md
 /built-in-zhibian-capabilities:
-  en: 6a13d92a821a45bd
-  zh: ca64c7cc988e9d24
+  en: 8c3406e78886bec3
+  zh: b975412328745a3a
 /built-in-zhibian-capabilities/add-or-update:
-  en: 48730831e8e72c55
-  zh: c1ea10dd872ee05a
+  en: b694ae8be19ba015
+  zh: 436344512f2240c5
 /built-in-zhibian-capabilities/package-by-module:
-  en: 7437d83a4f5324d3
-  zh: f7145bd41a832a22
+  en: be876866baf2ad17
+  zh: 0fbeb8d9cd9b4abe
 /built-in-zhibian-capabilities/runtime-and-upgrades:
   en: aa4c0ecaaaabdf1d
   zh: 27e065a97d8d4deb

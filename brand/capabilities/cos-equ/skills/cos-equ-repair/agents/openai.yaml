@@ -1,0 +1,5 @@
+interface:
+  display_name: "故障维修"
+  short_description: "查询待处理工单、维修进度、历史工单和相似案例"
+  default_prompt: "使用 $cos-equ-repair 查看哪些维修单还没关闭。"
+  kind: query

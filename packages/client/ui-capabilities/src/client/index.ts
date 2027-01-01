@@ -1,6 +1,8 @@
 /** Product-owned capabilities client: Settings section for Skills and MCP. */
 
 import { createElement as h, type ReactNode } from 'react'
+import { MemorySection } from './MemorySection.tsx'
+import type { MemoryView } from '../memory-schema.ts'
 import { CapabilitiesSection } from './CapabilitiesSection.tsx'
 import type { McpInjected, McpRow, McpScope } from './McpTab.tsx'
 import type { RootRowView, SkillsInjected, SkillRowView } from './SkillsTab.tsx'
@@ -153,6 +155,15 @@ export function apply(ctx: CapabilitiesClientContext): void {
     },
     desktop: window.dshDesktop !== undefined,
   }
+
+  const request = (body: object) => post('/dsh-plugin-capabilities/memory', body) as Promise<MemoryView>
+  ctx.effect(() => { ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section',
+    id: 'product-memory',
+    order: 16,
+    label: () => t('memoryTitle'),
+    locale: NS,
+  }, (props: CapabilitiesSectionProps) => h(MemorySection, { t, request, leaveGuard: props.leaveGuard }))) }, 'ui-capabilities: memory settings')
 
   // Settings nav only: product disables the Plugins panel, so do not use plugins.item.
   ctx.effect(() => { ctx.slots.inject('settings.section', () => ctx.slots.register({

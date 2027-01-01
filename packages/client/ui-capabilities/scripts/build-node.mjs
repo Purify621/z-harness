@@ -27,7 +27,7 @@ await build({
   // esbuild's require shim throw "Dynamic require of process" under the
   // loader's real-ESM import. The profile installs it from "dependencies".
   // The installed skill-filesystem and MCP client are host-plane peers; keep shared provider identity.
-  external: ['@deepseek-ai/cordis', '@deepseek-ai/dsh-error', '@deepseek-ai/dsh-mcp-client', 'yaml', '@deepseek-ai/dsh-skill-filesystem'],
+  external: ['@deepseek-ai/cordis', '@deepseek-ai/dsh-error', '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-mcp-client', 'yaml', 'zod', '@deepseek-ai/dsh-skill-filesystem'],
   define: {
     'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'production'),
   },

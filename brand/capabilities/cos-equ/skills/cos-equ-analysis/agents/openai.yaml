@@ -1,0 +1,5 @@
+interface:
+  display_name: "设备维修保养分析"
+  short_description: "识别反复维修设备，汇总单台画像并提出保养建议"
+  default_prompt: "使用 $cos-equ-analysis 查看哪些设备最近反复报修。"
+  kind: analysis

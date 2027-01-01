@@ -1,0 +1,5 @@
+interface:
+  display_name: "设备管理看板"
+  short_description: "查询今日点检、积压保养和未关闭维修"
+  default_prompt: "使用 $cos-equ-dashboard 查看今天设备管理有哪些待办。"
+  kind: query

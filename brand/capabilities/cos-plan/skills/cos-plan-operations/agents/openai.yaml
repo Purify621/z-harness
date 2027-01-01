@@ -1,0 +1,5 @@
+interface:
+  display_name: "生产计划与任务下发"
+  short_description: "查询和办理待排订单、排产、主计划、任务下发与设计一键派工"
+  default_prompt: "使用 $cos-plan-operations 查看现在有哪些待排订单。"
+  kind: write

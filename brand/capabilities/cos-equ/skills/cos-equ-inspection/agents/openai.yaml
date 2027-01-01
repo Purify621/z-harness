@@ -1,0 +1,5 @@
+interface:
+  display_name: "设备点检"
+  short_description: "查询点检完成率、未完成任务、历史记录和异常项"
+  default_prompt: "使用 $cos-equ-inspection 查看今天还有哪些设备没点检。"
+  kind: query

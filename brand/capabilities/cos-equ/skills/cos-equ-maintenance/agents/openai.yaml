@@ -1,0 +1,5 @@
+interface:
+  display_name: "设备保养"
+  short_description: "查询保养计划、维保标准和超期保养任务"
+  default_prompt: "使用 $cos-equ-maintenance 查看哪些保养已经逾期。"
+  kind: query

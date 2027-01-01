@@ -6377,6 +6377,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [
       'client-remote-connection RemoteConnectionSettings id \'remote-connection\'',
       'client-ui-agent-preset AgentPresetSection id \'agent-presets\'',
+      'client-ui-capabilities (props: CapabilitiesSectionProps) => h(MemorySection, { t… id \'product-memory\'',
       'client-ui-capabilities (props: CapabilitiesSectionProps) => h(CapabilitiesSectio… id \'capabilities\'',
       'client-ui-settings-account AccountSection id \'account\'',
       'client-ui-settings-general GeneralSection id \'general\'',

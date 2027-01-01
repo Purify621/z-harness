@@ -9,16 +9,19 @@
 | 成本中心 | cos-cost | 7 | 18008/mcp |
 | 供应链 | cos-sc | 27 | 18009/mcp |
 | 产品模块 | cos-product | 1 | 18010/mcp |
+| 设备管理 | cos-equ | 6 | 18011/mcp |
+| 工单 | cos-order | 1 | 18024/mcp |
+| 生产计划 | cos-plan | 1 | 18012/mcp |
 
 ## 新增或更新
 
 1. 将业务项目的 `skills` 目录复制到对应模块，保留每个技能的 `SKILL.md`、`agents/openai.yaml` 和参考文档。`openai.yaml` 提供中文 `display_name` 和 `kind`（`query`、`analysis` 或 `write`）。`SKILL.md` 应填写 `whenToUse`。目录名与技能名一致，技能名称在启用模块间唯一。本版只收录 Markdown 和 YAML 普通文件。不要复制项目根目录、部署文件、令牌、客户数据或数据库配置。
-2. 参照 [成本中心清单](cos-cost/manifest.json) 配置模块。技能目录使用 `./skills` 并启用自动发现。服务器使用 Streamable HTTP，`endpoint` 引用 [services.json](../services.json) 的 `mcpEndpoints` 键。每个服务名须唯一。`toolLoading` 可选 `on-demand` 或 `eager`。
+2. 参照 [成本中心清单](cos-cost/manifest.json) 配置模块。技能目录使用 `./skills` 并启用自动发现。服务器使用 Streamable HTTP，`endpoint` 引用 [services.json](../services.json) 的 `mcpEndpoints` 或不含凭证的补充配置 [mcp-endpoints.json](../mcp-endpoints.json) 中的键，补充键不得与原有键重复。每个服务名须唯一。`toolLoading` 可选 `on-demand` 或 `eager`。
 3. 在总清单登记模块。更新模块版本。执行 `pnpm --dir packages/client/ui-capabilities bundle` 校验清单，执行 `pnpm --dir packages/client/ui-capabilities test:host` 检查分发内容，再通过仓库根目录的 `zharness.ps1 pack` 打包。安装包使用仓库中的资源快照，不读取开发机的外部项目。
 
 ## 按模块打包
 
-仅在 `brand/capabilities/capabilities.json` 的 `packages` 数组中以 JSON 布尔值设置开关。启用模块的清单不接受未知字段（包括 `enabled`），未登记的目录不会纳入打包。执行 `.\zharness.ps1 pack --print` 可预览模块选择以及技能与 MCP 数量。安装包仅包含启用模块的清单、资源和所引用的端点；若全部模块停用，分发模块列表与 MCP 端点均为空。个人技能和手动配置仍可使用。打包流程会依据已捕获的不可变快照检查每个暂存文件及最终的 `win-unpacked/resources/brand`，拒绝残留或被更改的输出。重试时请使用干净的打包输出目录。
+仅在 `brand/capabilities/capabilities.json` 的 `packages` 数组中以 JSON 布尔值设置开关。启用模块的清单不接受未知字段（包括 `enabled`），未登记的目录不会纳入打包。执行 `.\zharness.ps1 pack --print` 可预览模块选择以及技能与 MCP 数量。安装包将所选端点合并到服务配置，仅包含启用模块的清单、资源和所引用的端点；若全部模块停用，分发模块列表与 MCP 端点均为空。个人技能和手动配置仍可使用。打包流程会依据已捕获的不可变快照检查每个暂存文件及最终的 `win-unpacked/resources/brand`，拒绝残留或被更改的输出。重试时请使用干净的打包输出目录。
 
 ## 运行与升级
 

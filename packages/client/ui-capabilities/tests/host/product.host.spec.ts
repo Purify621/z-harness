@@ -1,6 +1,6 @@
 /** Product distribution and user preference checks, without network or live credentials. */
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, cpSync, readFileSync, readdirSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, cpSync, readFileSync, readdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,7 +19,7 @@ function fixture() {
   return dir
 }
 afterEach(() => {
-  for (const path of temporary.splice(0)) rmSync(path, { recursive: true, force: true })
+  for (const path of temporary.splice(0)) rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
 function json(path: string): unknown {
@@ -32,7 +32,7 @@ type FixtureManifest = { mcp: Array<{ endpoint: string }> }
 
 function select(dir: string, enabled: string[]) {
   writeFileSync(join(dir, 'capabilities/capabilities.json'), JSON.stringify({
-    version: 1, packages: ['cos-cost', 'cos-sc', 'cos-product'].map(id => ({ id, enabled: enabled.includes(id) })),
+    version: 1, packages: ['cos-cost', 'cos-sc', 'cos-product', 'cos-equ', 'cos-order', 'cos-plan'].map(id => ({ id, enabled: enabled.includes(id) })),
   }))
 }
 
@@ -42,7 +42,7 @@ function source() {
   cpSync(join(brand, 'capabilities'), join(dir, 'capabilities'), { recursive: true })
   writeFileSync(join(dir, 'services.json'), JSON.stringify({
     cosOrigin: 'https://example.com',
-    mcpEndpoints: Object.fromEntries(['cos-cost', 'cos-sc', 'cos-product', 'unused'].map(id => [id, 'https://example.com/' + id])),
+    mcpEndpoints: Object.fromEntries(['cos-cost', 'cos-sc', 'cos-product', 'cos-equ', 'cos-order', 'cos-plan', 'unused'].map(id => [id, 'https://example.com/' + id])),
   }))
   return dir
 }
@@ -60,7 +60,7 @@ it('distributes the current selection with the same skills and servers after rel
 
 it('checks the full COS resource set independently of the release selection', () => {
   const dir = source()
-  select(dir, ['cos-cost', 'cos-sc', 'cos-product'])
+  select(dir, ['cos-cost', 'cos-sc', 'cos-product', 'cos-equ', 'cos-order', 'cos-plan'])
   const catalog = loadProduct(dir)
   expect(catalog.files).toContain('cos-sc/skills/erp-document-number-recognition/references/单据类型代码对照.md')
   expect([...catalog.skills.values()].every(skill => skill.title && skill.kind)).toBe(true)
@@ -86,6 +86,31 @@ it.each([['cos-cost', 'cos-product'], ['cos-sc'], []].map(enabled => ({ enabled 
     expect((json(join(dir, 'services.json')) as FixtureServices).mcpEndpoints.unused).toBeDefined()
   },
 )
+
+it('adds supplemental endpoint mappings without rewriting the base service config and flattens only the selected mappings', () => {
+  const dir = source()
+  select(dir, ['cos-equ'])
+  const base = { cosOrigin: 'https://example.com', mcpEndpoints: { 'cos-cost': 'https://example.com/cost' } }
+  const basePath = join(dir, 'services.json')
+  const overlayPath = join(dir, 'mcp-endpoints.json')
+  writeFileSync(basePath, JSON.stringify(base))
+  const extra = { 'cos-equ': 'https://example.com/equipment', 'cos-plan': 'https://example.com/plan' }
+  writeFileSync(overlayPath, JSON.stringify(extra))
+  const catalog = loadProduct(dir)
+  expect(catalog.servers.map(row => row.serverName)).toEqual(['cos-equ'])
+  expect([...catalog.endpoints]).toEqual([['cos-equ', extra['cos-equ']]])
+  const dest = fixture()
+  productDistribution(dir).write(dest)
+  expect(json(join(dest, 'services.json'))).toEqual({ ...base, mcpEndpoints: { 'cos-equ': extra['cos-equ'] } })
+  expect(existsSync(join(dest, 'mcp-endpoints.json'))).toBe(false)
+  expect(json(basePath)).toEqual(base)
+  writeFileSync(overlayPath, JSON.stringify({ ...extra, 'cos-cost': 'https://example.com/duplicate' }))
+  expect(() => loadProduct(dir)).toThrow(/Invalid or duplicate supplemental MCP endpoint/)
+  for (const address of ['not a url', 'https://user:example@example.com/equipment', 'https://example.com/equipment?token=placeholder']) {
+    writeFileSync(overlayPath, JSON.stringify({ 'cos-equ': address }))
+    expect(() => loadProduct(dir)).toThrow(/Invalid supplemental MCP endpoint/)
+  }
+})
 
 it('filters by endpoint reference even when an excluded module shares that address', () => {
   const dir = source()
@@ -152,20 +177,24 @@ it('honors the current release selection without making product switches a fixed
 
 it('ships the selected COS skills, reference tables and named HTTP servers', () => {
   const full = source()
-  select(full, ['cos-cost', 'cos-sc', 'cos-product'])
+  select(full, ['cos-cost', 'cos-sc', 'cos-product', 'cos-equ', 'cos-order', 'cos-plan'])
   cpSync(join(brand, 'services.json'), join(full, 'services.json'))
+  cpSync(join(brand, 'mcp-endpoints.json'), join(full, 'mcp-endpoints.json'))
   const catalog = loadProduct(full)
   expect(catalog.servers.map(row => [row.serverName, row.skillCount, new URL(row.url).hostname, new URL(row.url).port])).toEqual([
     ['cos-cost', 7, '10.10.0.233', '18008'],
     ['cos-sc', 27, '10.10.0.233', '18009'],
     ['cos-product', 1, '10.10.0.233', '18010'],
+    ['cos-equ', 6, '10.10.0.233', '18011'],
+    ['cos-order', 1, '10.10.0.233', '18024'],
+    ['cos-plan', 1, '10.10.0.233', '18012'],
   ])
   expect(catalog.files).toContain('cos-sc/skills/erp-document-number-recognition/references/单据类型代码对照.md')
   const installed = fixture()
   productDistribution(full).write(installed)
   const copy = loadProduct(installed)
   expect(copy.servers).toEqual(catalog.servers)
-  expect(copy.skills.size).toBe(35)
+  expect(copy.skills.size).toBe(43)
   expect([...copy.keys.values()].sort()).toEqual([...catalog.keys.values()].sort())
   expect([...catalog.skills.values()].every(skill => skill.title && skill.kind)).toBe(true)
   expect([...catalog.files].filter(file => file.endsWith('/SKILL.md')).every(file =>
