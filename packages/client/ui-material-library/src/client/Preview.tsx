@@ -19,7 +19,7 @@ const groups = {
  */
 export function category(file: Material): keyof typeof groups | 'other' {
   if (file.media.startsWith('image/')) return 'image'
-  const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
+  const ext = file.name.slice(file.name.lastIndexOf('.') + 1).toLowerCase()
   return (Object.keys(groups) as (keyof typeof groups)[]).find(key => groups[key].includes(ext)) ?? 'other'
 }
 
