@@ -108,7 +108,9 @@ $env:GIT_CONFIG_GLOBAL = Join-Path $spec.temp 'gitconfig'
 & $spec.git config --global --add safe.directory ($spec.root -replace '\\', '/')
 if ($LASTEXITCODE -ne 0) { throw 'Cannot configure the isolated checkout.' }
 if ($spec.mode -eq 'acl') {
-  & $spec.node node_modules/vitest/vitest.mjs run --no-file-parallelism --testTimeout 90000 packages/sandbox/sandbox-windows-acl/tests/diagnose-script.spec.ts packages/sandbox/sandbox-windows-acl/tests/runner.spec.ts
+  & $spec.pnpm run build:native-system
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  & $spec.node node_modules/vitest/vitest.mjs run --no-file-parallelism --testTimeout 90000 packages/sandbox/sandbox-windows-acl/tests/diagnose-script.spec.ts packages/sandbox/sandbox-windows-acl/tests/runner.spec.ts packages/subprocess/subprocess-local/tests/native-windows.spec.ts
 } else {
   & $spec.pnpm run check:ci:coverage-shard
 }
@@ -118,7 +120,7 @@ exit $LASTEXITCODE
   $credential = [pscredential]::new("$env:COMPUTERNAME\$name", $secure)
   $stdout = Join-Path $temp 'out.log'
   $stderr = Join-Path $temp 'err.log'
-  $process = Start-Process -FilePath $spec.pwsh -Credential $credential -LoadUserProfile -WorkingDirectory $root -ArgumentList "-NoLogo -NoProfile -NonInteractive -File ""$launch"" -SpecPath ""$specPath""" -RedirectStandardOutput $stdout -RedirectStandardError $stderr -Wait -PassThru
+  $process = Start-Process -FilePath $spec.pwsh -Credential $credential -LoadUserProfile -WindowStyle Hidden -WorkingDirectory $root -ArgumentList "-NoLogo -NoProfile -NonInteractive -File ""$launch"" -SpecPath ""$specPath""" -RedirectStandardOutput $stdout -RedirectStandardError $stderr -Wait -PassThru
   Get-Content -LiteralPath $stdout
   Get-Content -LiteralPath $stderr
   # The existing CI-results action reads the original runner temp location.
