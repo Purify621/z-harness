@@ -2,12 +2,12 @@
 import { Context } from '@deepseek-ai/cordis'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { createSlotRenderer } from '@deepseek-ai/dsh-client-ui-renderer/src/client/scoped-slots.tsx'
+import type { GlobalStandardProps, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apply as hostApply } from '../src/index.ts'
 import { BrandMark, BrandName } from '../src/client/Brand.tsx'
 import { CosPage } from '../src/client/CosPage.tsx'
-import { CosSystemIcon } from '../src/client/CosSystemIcon.tsx'
 import { apply, inject } from '../src/client/index.ts'
 import { ProductUserLauncher } from '../src/client/ProductUser.tsx'
 import { createProductUserSource, requestProductSignOut, type ProductUserView } from '../src/client/product-user.ts'
@@ -128,6 +128,12 @@ describe('product brand plugin', () => {
     await ctx.plugin(SlotRegistry).await()
     ctx.provide('locale', { register: () => () => {}, bind: () => (key: string) => key })
     const slots = ctx.get('slots') as SlotRegistry
+    slots.install(createSlotRenderer())
+    slots.installLocale({
+      bind: () => translate,
+      getSnapshot: () => ({ revision: 0 }),
+      subscribe: () => () => {},
+    })
     slots.register({
       name: 'root',
       children: {
@@ -135,7 +141,8 @@ describe('product brand plugin', () => {
         main: { kind: 'keyed', scope: 'root' },
         'sidebar.autofold': { kind: 'list', scope: 'root' },
       },
-    } as never, () => null)
+    }, ({ renderSlot }: PropsRenderSlots<'sidebar.panellist'>) =>
+      renderSlot('sidebar.panellist', { size: 18, active: false }))
     const fiber = ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
     expect(slots.entries('sidebar.panellist').map(entry => entry.options.id)).toEqual(['cos-system'])
@@ -143,7 +150,7 @@ describe('product brand plugin', () => {
     const label = slots.entries('sidebar.panellist')[0]!.options.label
     if (typeof label !== 'function') throw new Error('COS label missing')
     expect(label()).toBe('cos.panel')
-    const icon = render(<CosSystemIcon size={18} active={false} />)
+    const icon = render(slots.renderSlot('root', {}))
     expect(icon.container.querySelector('svg')?.getAttribute('width')).toBe('18')
     const autofold = slots.entries('sidebar.autofold')[0]!
     expect(autofold.options.id).toBe('cos-system')
@@ -352,7 +359,7 @@ describe('COS page placeholder', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const hideError = new Error('hide failed')
     const bridge = {
-      show: vi.fn(async () => { throw new Error('offline') }),
+      show: vi.fn(async (): Promise<void> => { throw new Error('offline') }),
       setBounds: vi.fn(async () => {}),
       hide: vi.fn(async () => { throw hideError }),
     }
