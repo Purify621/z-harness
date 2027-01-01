@@ -1,5 +1,5 @@
 /** Host plugin lifecycle mounts the Settings routes and its filesystem provider under the active profile. */
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,10 +14,10 @@ it('requires the branded resource root and real host service faces', () => {
   vi.stubEnv('DSH_ZJH_BRAND_ROOT', join(home, 'missing'))
   const injectServices = vi.fn()
   try {
-    expect(() => { apply({ inject: injectServices } as unknown as Context, { product: true }) }).toThrow(/brand root/)
+    expect(() => { apply(new Context().extend({ inject: injectServices }), { product: true }) }).toThrow(/brand root/)
     expect(injectServices).not.toHaveBeenCalled()
-    const invalid = { inject: (_keys: string[], callback: (ctx: unknown) => void) => { callback(null) } }
-    expect(() => { apply(invalid as unknown as Context) }).toThrow(/host services/)
+    const invalid = new Context().extend({ inject: (_keys: string[], callback: (ctx: Context) => void) => { callback(new Context()) } })
+    expect(() => { apply(invalid) }).toThrow(/host services/)
   } finally {
     vi.unstubAllEnvs()
     rmSync(home, { recursive: true, force: true })
@@ -34,7 +34,7 @@ it('mounts the provider and routes on the fake host and releases route registrat
   const disposers: Array<() => void> = []
   const disposeFiber = vi.fn(async () => {})
   const plugin = vi.fn(() => ({ dispose: disposeFiber }))
-  const host = {
+  const host: Context = new Context().extend({
     bail: () => undefined,
     get: () => undefined,
     plugin,
@@ -52,16 +52,16 @@ it('mounts the provider and routes on the fake host and releases route registrat
     },
     inject: (keys: string[], callback: (ctx: Context) => void) => {
       expect(keys).toEqual(['webServer', 'skills'])
-      callback(host as unknown as Context)
+      callback(host)
     },
     effect(callback: () => () => void) {
       disposers.push(callback())
     },
-  }
+  })
   try {
     expect(name).toBe('@deepseek-ai/dsh-client-ui-capabilities')
     expect(inject).toEqual(['webServer', 'skills'])
-    apply(host as unknown as Context, { profile: 'test' })
+    apply(host, { profile: 'test' })
     await vi.waitFor(() => { expect(plugin).toHaveBeenCalledOnce() })
     expect(routes.has('/dsh-plugin-capabilities/skills')).toBe(true)
     expect(routes.has('/dsh-plugin-capabilities/mcp')).toBe(true)

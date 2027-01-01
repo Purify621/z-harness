@@ -1,10 +1,10 @@
 /** The directory opener never launches a file or follows a failed stat. */
 import { afterEach, expect, it, vi } from 'vitest'
-import { spawn } from 'node:child_process'
+import { ChildProcess, spawn } from 'node:child_process'
 import { statSync } from 'node:fs'
 import { openDirectory } from '../../src/opener.ts'
 
-vi.mock('node:child_process', () => ({ spawn: vi.fn() }))
+vi.mock('node:child_process', async importOriginal => ({ ...await importOriginal<typeof import('node:child_process')>(), spawn: vi.fn() }))
 vi.mock('node:fs', () => ({ statSync: vi.fn() }))
 
 const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
@@ -28,16 +28,16 @@ it.each([
 ] as const)('chooses the correct detached launcher on %s', (platform, launcher, expected) => {
   Object.defineProperty(process, 'platform', { value: platform, configurable: true })
   vi.mocked(statSync).mockReturnValue({ isDirectory: () => true } as ReturnType<typeof statSync>)
-  const once = vi.fn()
-  const unref = vi.fn()
-  vi.mocked(spawn).mockReturnValue({ once, unref } as unknown as ReturnType<typeof spawn>)
+  const child = new ChildProcess()
+  const once = vi.spyOn(child, 'once')
+  const unref = vi.spyOn(child, 'unref').mockImplementation(() => {})
+  vi.mocked(spawn).mockReturnValue(child)
   expect(openDirectory('/sample/folder')).toBe(true)
   expect(spawn).toHaveBeenCalledWith(launcher, [expected], { detached: true, stdio: 'ignore' })
   expect(once).toHaveBeenCalledWith('error', expect.any(Function))
   expect(unref).toHaveBeenCalledOnce()
   // A launcher may emit an asynchronous error; the sidecar listens for it.
-  const onError = once.mock.calls[0]?.[1] as () => void
-  expect(onError).not.toThrow()
+  expect(() => { child.emit('error', new Error('launcher failed')) }).not.toThrow()
 })
 
 it('returns failure if spawning itself throws', () => {
