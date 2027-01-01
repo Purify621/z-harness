@@ -28,6 +28,16 @@ try {
     icacls $directory /grant ('*' + $sid + ':(OI)(CI)(M)')
     if ($LASTEXITCODE -ne 0) { throw "Cannot grant temporary checkout access: $directory" }
   }
+  # The workflow installs pnpm in a per-job RUNNER_TEMP path. Do not read the
+  # runner administrator's user profile. Only grant execute/read on that
+  # disposable installation, not write access or permission on its parent.
+  $pnpm = (Get-Command pnpm.cmd).Source
+  $pnpmTools = (Resolve-Path -LiteralPath (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $pnpm)))).Path
+  if (-not $pnpmTools.StartsWith($runnerTemp + '\\', [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Expected per-job pnpm install beneath RUNNER_TEMP.'
+  }
+  icacls $pnpmTools /grant ('*' + $sid + ':(OI)(CI)(RX)')
+  if ($LASTEXITCODE -ne 0) { throw 'Cannot grant read-only pnpm runtime access.' }
   # Pass only non-secret runner configuration; do not write any account password
   # or action credentials into the launcher or its diagnostic files.
   $spec = @{
