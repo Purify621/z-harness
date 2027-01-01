@@ -72,6 +72,21 @@ if ($p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or [Env
   throw 'Coverage must use an ordinary-user token.'
 }
 Set-Location -LiteralPath $spec.root
+# Start-Process inherits the parent's environment even with -Credential.
+# Resolve the new account's actual loaded profile rather than using any of
+# runneradmin's cached paths (Electron and pnpm need writable user caches).
+$profileEntry = Get-ItemProperty -LiteralPath ("Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\" + $id.User.Value)
+$userRoot = [Environment]::ExpandEnvironmentVariables($profileEntry.ProfileImagePath)
+if (-not (Test-Path -LiteralPath $userRoot -PathType Container)) { throw 'Ordinary-user profile was not loaded.' }
+$env:USERPROFILE = $userRoot
+$env:HOME = $userRoot
+$env:APPDATA = Join-Path $userRoot 'AppData\Roaming'
+$env:LOCALAPPDATA = Join-Path $userRoot 'AppData\Local'
+$env:HOMEDRIVE = Split-Path -Qualifier $userRoot
+$env:HOMEPATH = $userRoot.Substring($env:HOMEDRIVE.Length)
+$env:USERNAME = ($id.Name -split '\\')[-1]
+$env:USERDOMAIN = ($id.Name -split '\\')[0]
+$env:PNPM_CONFIG_STORE_DIR = Join-Path $spec.temp 'pnpm-store'
 $env:PATH = "$(Split-Path $spec.node);$(Split-Path $spec.pwsh);$(Split-Path $spec.pnpm);$($spec.path)"
 $env:TEMP = $spec.temp
 $env:TMP = $spec.temp
