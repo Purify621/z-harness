@@ -45,8 +45,9 @@ it('marks unavailable references as error and aborts replaced catalogue checks w
   vi.stubGlobal('fetch', fetch)
   const old = [material('old', '/tmp/old')]
   const next = [material('next', '/tmp/next')]
-  const { rerender } = renderHook(({ rows }: { rows: Material[] | undefined }) => {
+  const { rerender } = renderHook<undefined, { rows: Material[] | undefined }>(({ rows }) => {
     useReferenceChecks(rows, list, publish)
+    return undefined
   }, { initialProps: { rows: old } })
   await waitFor(() => { expect(fetch).toHaveBeenCalledOnce() })
   const signal = (fetch.mock.calls[0]?.[1] as RequestInit).signal

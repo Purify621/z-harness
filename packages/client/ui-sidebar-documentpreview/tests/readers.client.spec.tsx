@@ -2,16 +2,17 @@
 /** Library readers receive authorized bytes, never session resources. */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { type ComponentType } from 'react'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import { afterEach, expect, it, vi } from 'vitest'
 import { registerReaders } from '../src/client/Readers.tsx'
 
 type Props = { name?: string; text?: string; data?: Uint8Array<ArrayBuffer>; t: (key: string) => string }
 function readers() {
   const slots = new Map<string, { options: { scope: string; locale: string }; Reader: ComponentType<Props> }>()
-  const context = { slots: { registerFactory: (options: { name: string; scope: string; locale: string }, Reader: ComponentType<Props>) => {
+  type FactoryOptions = { name: string; scope: string; locale: string }
+  const context = new Context().extend({ slots: { registerFactory: (options: FactoryOptions, Reader: ComponentType<Props>) => {
     slots.set(options.name, { options, Reader })
-  } } } as unknown as Context
+  } } })
   registerReaders(context, { maxBytes: 1024, maxCells: 100, timeoutMs: 1000 })
   return slots
 }

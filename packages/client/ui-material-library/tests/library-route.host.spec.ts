@@ -3,7 +3,7 @@ import { generateKeyPairSync, sign } from 'node:crypto'
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import { afterEach, expect, it, vi } from 'vitest'
 import { apply, type Config } from '../src/index.ts'
 import type { Library } from '../src/protocol.ts'
@@ -19,7 +19,7 @@ async function mount(root: string): Promise<Mount> {
   const settings = new Map<string, unknown>()
   const effects: (() => unknown)[] = []
   let fetch: Mount['fetch'] | undefined
-  const context = {
+  const context = new Context().extend({
     storageDomain: { open: async ({ name }: { name: string }) => ({
       table: () => {
         const data = name === 'materials' ? map : settings
@@ -43,7 +43,7 @@ async function mount(root: string): Promise<Mount> {
     desktopFiles: { hostDesktop: () => ({ available: true }), open: vi.fn() },
     connection: { fetch: { register: ({ fetch: handler }: { fetch: Mount['fetch'] }) => { fetch = handler } } },
     on: vi.fn(),
-  } as unknown as Context
+  })
   const config: Config = { root, maxBytes: 64, checkIntervalMs: 1000, checkConcurrency: 2,
     thumbnailConcurrency: 1, thumbnailCacheSize: 4, maxArchiveBytes: 4096 }
   await apply(context, config)

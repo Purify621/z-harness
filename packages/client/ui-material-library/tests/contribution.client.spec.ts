@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Library contributions, draft ownership, accepted-reference registration and disposal. */
 import { afterEach, expect, it, vi } from 'vitest'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Actions } from '../src/client/Library.tsx'
 import type { Material, MaterialId, Library } from '../src/protocol.ts'
@@ -38,7 +38,7 @@ async function install() {
     return true
   })
   const documentThumbnail = vi.fn(async () => 'data:image/png;base64,cover')
-  const context = {
+  const context = new Context().extend({
     effect: (init: () => unknown) => {
       const close = init()
       if (typeof close === 'function') cleanup.push(() => { (close as () => unknown)() })
@@ -57,7 +57,7 @@ async function install() {
     sessions: { binding }, conversation: { input: { for: () => ({ notify }) } },
     uiWorkspace: { unarchiveSession, openSession, openWorkspace },
     bail, documentThumbnail,
-  } as unknown as Context
+  })
   const { apply } = await import('../src/client/index.ts')
   apply(context)
   function emit(name: string, ...args: unknown[]) {

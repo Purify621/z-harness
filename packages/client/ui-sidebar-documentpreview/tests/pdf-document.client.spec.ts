@@ -8,11 +8,12 @@ function fixture(width = 200, height = 100) {
   const rendered = Promise.withResolvers<undefined>()
   const cancel = vi.fn(() => { rendered.reject(new Error('render cancelled')) })
   const viewport = { width, height } as PageViewport
-  const page = {
-    getViewport: vi.fn(() => viewport), cleanup: vi.fn(),
-    render: vi.fn(() => ({ promise: rendered.promise, cancel })),
-  }
-  const doc: PdfDocument = { numPages: 1, getPage: vi.fn(async () => page as unknown as PDFPageProxy) }
+  const render = vi.fn<PDFPageProxy['render']>()
+  vi.mocked(render, { partial: true }).mockReturnValue({ promise: rendered.promise, cancel })
+  const page = { getViewport: vi.fn(() => viewport), cleanup: vi.fn(() => true), render }
+  const getPage = vi.fn<PdfDocument['getPage']>()
+  vi.mocked(getPage, { partial: true }).mockResolvedValue(page)
+  const doc: PdfDocument = { numPages: 1, getPage }
   return { doc, page, rendered, cancel, viewport }
 }
 

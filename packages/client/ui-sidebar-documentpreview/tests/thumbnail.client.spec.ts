@@ -18,7 +18,7 @@ it('renders a small visible worksheet without drawing hidden or out-of-cover cel
   const strokeRect = vi.fn()
   const context = { fillRect: vi.fn(), strokeRect, fillText, save: vi.fn(), beginPath: vi.fn(),
     rect: vi.fn(), clip: vi.fn(), restore: vi.fn() }
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
+  vi.mocked(vi.spyOn(HTMLCanvasElement.prototype, 'getContext'), { partial: true }).mockReturnValue(context)
   const url = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,cover')
   parseExcel.mockResolvedValue({ sheets: [{ hide: true, celldata: [{ r: 0, c: 0, v: 'SECRET' }] },
     { row: 10, column: 8, celldata: [{ r: 0, c: 0, v: { m: 'Header' } }, { r: 1, c: 1, v: { v: 42 } },
@@ -88,7 +88,7 @@ it('bounds spreadsheet covers when the parser does not report worksheet dimensio
   const fillText = vi.fn()
   const context = { fillRect: vi.fn(), strokeRect, fillText, save: vi.fn(), beginPath: vi.fn(),
     rect: vi.fn(), clip: vi.fn(), restore: vi.fn() }
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
+  vi.mocked(vi.spyOn(HTMLCanvasElement.prototype, 'getContext'), { partial: true }).mockReturnValue(context)
   vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,cover')
   parseExcel.mockResolvedValue({ sheets: [{ celldata: [{ r: 0, c: 0, v: 'x'.repeat(80) }] }] })
   await expect(thumbnail(file, 'sheet', limits, new AbortController().signal)).resolves.toBe('data:image/png;base64,cover')

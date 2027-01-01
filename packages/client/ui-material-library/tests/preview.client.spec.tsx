@@ -3,10 +3,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Preview, category, renderer } from '../src/client/Preview.tsx'
-import { dictionaries, type Label } from '../src/client/locales.ts'
+import { dictionaries } from '../src/client/locales.ts'
 import type { Material, MaterialId } from '../src/protocol.ts'
 
-const t = (label: Label) => dictionaries.en[label]
+const english: Readonly<Record<string, string>> = dictionaries.en
+const t = (label: string) => english[label] ?? label
 function item(name: string, media = ''): Material {
   return { id: name as MaterialId, name, media, bytes: 4, mode: 'attachment', favorite: false,
     firstSource: 'delivered', firstTime: 1, aliases: [], independent: false, origins: [], time: 1 }
@@ -19,7 +20,7 @@ function props(file: Material) {
   const closePhoto = vi.fn()
   return { slot, onVersion, openOriginal, download, closePhoto, preview: {
     item: file, renderFactorySlot: slot, t, onVersion, openOriginal, download, closePhoto,
-  } as unknown as Parameters<typeof Preview>[0] }
+  } satisfies Parameters<typeof Preview>[0] }
 }
 afterEach(() => {
   cleanup()

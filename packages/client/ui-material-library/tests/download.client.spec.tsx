@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { DownloadDialog, useDownload } from '../src/client/download.tsx'
-import { dictionaries, type Label } from '../src/client/locales.ts'
+import { dictionaries } from '../src/client/locales.ts'
 import type { Material, MaterialId } from '../src/protocol.ts'
 
 function item(id: string): Material {
@@ -71,7 +71,8 @@ it('reports archive overflow but not user cancellation, and aborts a pending rea
   next.resolve(new Response('B'))
 })
 
-const t = (label: Label) => dictionaries.en[label]
+const english: Readonly<Record<string, string>> = dictionaries.en
+const t = (label: string) => english[label] ?? label
 function DownloadHarness({ files, outcome }: { files: Material[]; outcome: (skipped: MaterialId[], failed: boolean) => void }) {
   const job = useDownload(outcome)
   return <><button type="button" onClick={() => { job.download(files, 4096) }}>Start</button>
