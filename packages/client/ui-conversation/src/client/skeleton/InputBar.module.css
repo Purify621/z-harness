@@ -233,15 +233,26 @@
 }
 
 .hero .grow {
+  /* Keep the editable in normal block flow. Chromium can collapse an
+     outside-gutter click into the editable if it is a grid item, reclaiming
+     focus natively. The independent preview seat never participates in sizing. */
   container-type: inline-size;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
 }
 
-/* The draft sizes the row even while a preview covers its text and chips. */
-.hero .input,
-.hero .grow::after {
-  grid-area: 1 / 1;
+.previewSeat {
+  display: none;
+}
+
+/* Zero-height sticky seat above the editable keeps the preview visible in the
+   scrollport without changing the draft's measured height or focus layout. */
+.hero .previewSeat {
+  display: block;
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 1;
+  pointer-events: none;
+  user-select: none;
 }
 
 .hero .input:not([data-composer-composing]),
@@ -249,12 +260,11 @@
   opacity: var(--dsh-composer-draft-opacity, 1);
 }
 
-.hero .grow::after {
+.hero .previewSeat::after {
   content: var(--dsh-composer-preview);
-  position: sticky;
-  align-self: start;
-  top: 4px;
-  margin: 4px 8px 0 14px;
+  position: absolute;
+  top: 8px;
+  inset-inline: 14px 8px;
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -267,12 +277,12 @@
 
 @container (max-width: 450px) {
   .hero .input,
-  .hero .grow::after {
+  .hero .previewSeat::after {
     --preview-lines: var(--dsh-composer-narrow-lines, 2);
   }
 }
 
-.hero .grow:has(.input[data-composer-composing])::after,
+.hero .grow:has(.input[data-composer-composing]) .previewSeat::after,
 .input[data-composer-composing] p:last-child::after {
   content: none;
 }

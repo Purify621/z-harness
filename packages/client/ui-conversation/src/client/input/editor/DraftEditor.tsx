@@ -46,6 +46,7 @@ export function DraftEditor({
   return (
     <div ref={scrollRef} className={css.scroll} data-input-scroll>
       <HoverCardGroup className={css.grow}>
+        <div className={css.previewSeat} data-composer-preview aria-hidden="true" />
         <ComposerContentEditable
           editor={workspaceTrigger ? null : editor}
           editable={editable}
