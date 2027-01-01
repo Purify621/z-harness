@@ -46,6 +46,12 @@ it('keeps the composer steady and reopens suggestions for undoable replacements'
       expect(await composerLayout()).toBe('block')
       await options.first().hover()
       await expect.poll(preview).not.toBe('none')
+      // CSS suppression is keyed to the editor's IME-composing state. Verify
+      // the preview hides and reappears without changing the real draft.
+      await box.evaluate(el => el.setAttribute('data-composer-composing', ''))
+      await expect.poll(preview).toBe('none')
+      await box.evaluate(el => el.removeAttribute('data-composer-composing'))
+      await expect.poll(preview).not.toBe('none')
       expect(await composerLayout()).toBe('block')
       expect(await box.evaluate(el => el.parentElement!.querySelector('[data-composer-preview]')!.getBoundingClientRect().height)).toBe(0)
       expect(await geometry()).toEqual(desktop)

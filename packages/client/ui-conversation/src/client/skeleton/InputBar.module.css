@@ -261,7 +261,7 @@
 }
 
 .hero .previewSeat::after {
-  content: var(--dsh-composer-preview);
+  content: var(--dsh-composer-preview-content, var(--dsh-composer-preview));
   position: absolute;
   top: 8px;
   inset-inline: 14px 8px;
@@ -282,7 +282,10 @@
   }
 }
 
-.hero .grow:has(.input[data-composer-composing]) .previewSeat::after,
+.hero .grow:has(.input[data-composer-composing]) {
+  --dsh-composer-preview-content: none;
+}
+
 .input[data-composer-composing] p:last-child::after {
   content: none;
 }
