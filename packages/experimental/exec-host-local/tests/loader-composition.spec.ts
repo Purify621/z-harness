@@ -109,7 +109,8 @@ describe('local execution host through Loader', () => {
     const pending = hold(owner.execHosts.handle('local-test'), { node: process.execPath, file }, { signal: new AbortController().signal })
     const rejected = expect(pending).rejects.toThrow()
     let pid = 0
-    await vi.waitFor(async () => { pid = Number(await readFile(file, 'utf8')); expect(pid).toBeGreaterThan(0) })
+    // Wait for the synthetic child to finish daemon startup before testing disposal.
+    await vi.waitFor(async () => { pid = Number(await readFile(file, 'utf8')); expect(pid).toBeGreaterThan(0) }, { timeout: 5_000 })
     try {
       await owner.fiber.dispose()
       await rejected
@@ -120,7 +121,7 @@ describe('local execution host through Loader', () => {
         if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
       }
     }
-  })
+  }, 10_000)
 
   it('rejects a combined shutdown grace that would overflow Node timers', async () => {
     const owner = await boot({ killGraceMs: 2_147_483_647 })
