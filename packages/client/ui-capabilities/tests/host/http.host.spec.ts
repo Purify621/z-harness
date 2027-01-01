@@ -1,6 +1,7 @@
 import type { OriginRequest } from '../../src/http.ts'
 import { describe, expect, it } from 'vitest'
-import type { IncomingMessage } from 'node:http'
+import { IncomingMessage } from 'node:http'
+import { Socket } from 'node:net'
 import { Readable } from 'node:stream'
 import { desktopForwarded, readJsonBody, sameOrigin } from '../../src/http.ts'
 
@@ -57,7 +58,11 @@ describe('desktopForwarded', () => {
 
 
 describe('bounded request bodies', () => {
-  const stream = (chunks: unknown[]) => Readable.from(chunks) as unknown as IncomingMessage
+  const stream = (chunks: unknown[]): IncomingMessage => {
+    const request = new IncomingMessage(new Socket())
+    request[Symbol.asyncIterator] = () => Readable.from(chunks)[Symbol.asyncIterator]()
+    return request
+  }
 
   it('rejects malformed and oversized payloads before use', async () => {
     await expect(readJsonBody(stream([{}]))).rejects.toThrow('invalid request body chunk')

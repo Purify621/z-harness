@@ -1,5 +1,5 @@
 /** Product MCP children follow preferences and profile shadowing without touching the network. */
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -24,10 +24,13 @@ it('mounts only available product servers, honors persistent disable and user sh
   const status = { state: 'failed', reason: 'gave-up' }
   const bail = vi.fn(() => ({ status, retry }))
   let close: (() => void) | undefined
-  const ctx = {
-    plugin, bail, logger: { warn },
+  const root = new Context()
+  const logger = root.logger
+  vi.spyOn(logger, 'warn').mockImplementation(warn)
+  const ctx = root.extend({
+    plugin, bail, logger,
     effect: (setup: () => () => void) => { close = setup() },
-  } as unknown as Context
+  })
   const catalog: ProductCatalog = { servers: [server], files: [], roots: [], skills: new Map(), keys: new Map() }
   vi.useFakeTimers()
   try {
