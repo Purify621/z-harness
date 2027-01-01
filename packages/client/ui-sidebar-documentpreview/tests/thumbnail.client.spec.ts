@@ -61,3 +61,37 @@ it('renders only the first PDF page at bounded size, and disposes even when rend
   await expect(thumbnail(input, 'pdf', limits, controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
   expect(openPdf).toHaveBeenCalledTimes(2)
 })
+
+it('propagates asynchronous parser failure to the page render lifetime and disposes its reader', async () => {
+  const error = new Error('PDF parser failed after opening')
+  const doc = { getPage: vi.fn(async () => ({ getViewport: () => ({ width: 800, height: 1600 }) })) }
+  const dispose = vi.fn(async () => {})
+  let reportFailure: ((reason: Error) => void) | undefined
+  openPdf.mockImplementation((_data, _signal, onFailure) => {
+    reportFailure = onFailure
+    return { document: Promise.resolve(doc), dispose }
+  })
+  renderPdfPage.mockImplementation(async (_doc, _page, _canvas, lifetime: AbortSignal) => {
+    expect(lifetime.aborted).toBe(false)
+    reportFailure?.(error)
+    expect(lifetime.reason).toBe(error)
+    lifetime.throwIfAborted()
+  })
+  const url = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL')
+  await expect(thumbnail({ ...file, name: 'report.pdf' }, 'pdf', limits, new AbortController().signal)).rejects.toBe(error)
+  expect(dispose).toHaveBeenCalledOnce()
+  expect(url).not.toHaveBeenCalled()
+})
+
+it('bounds spreadsheet covers when the parser does not report worksheet dimensions', async () => {
+  const strokeRect = vi.fn()
+  const fillText = vi.fn()
+  const context = { fillRect: vi.fn(), strokeRect, fillText, save: vi.fn(), beginPath: vi.fn(),
+    rect: vi.fn(), clip: vi.fn(), restore: vi.fn() }
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,cover')
+  parseExcel.mockResolvedValue({ sheets: [{ celldata: [{ r: 0, c: 0, v: 'x'.repeat(80) }] }] })
+  await expect(thumbnail(file, 'sheet', limits, new AbortController().signal)).resolves.toBe('data:image/png;base64,cover')
+  expect(strokeRect).toHaveBeenCalledTimes(28)
+  expect(fillText).toHaveBeenCalledWith('x'.repeat(64), expect.any(Number), expect.any(Number))
+})
