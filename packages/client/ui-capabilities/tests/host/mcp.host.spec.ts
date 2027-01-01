@@ -58,8 +58,8 @@ describe('profile patch CRUD', () => {
     const rows = listMcp(profile)
     expect(rows).toHaveLength(2)
     expect(rows[0]).toMatchObject({ id: 'mcp-github', serverName: 'github', transport: 'stdio', command: 'npx', disabled: false })
-    expect(rows[0].args).toEqual(['-y', '@modelcontextprotocol/server-github'])
-    expect(rows[0].env).toEqual({ GITHUB_TOKEN: 'secret' })
+    expect(rows[0]!.args).toEqual(['-y', '@modelcontextprotocol/server-github'])
+    expect(rows[0]!.env).toEqual({ GITHUB_TOKEN: 'secret' })
   })
 
   it('writes rows inside an anonymous insert list, never as bare entries', () => {
@@ -196,8 +196,8 @@ describe('global patch layer (GitHub issue #2)', () => {
     expect(globalError).toBeUndefined()
     expect(servers.map(row => `${row.scope}/${row.id}`)).toEqual(['global/mcp-shared-tools', 'profile/mcp-github', 'profile/mcp-shared-tools'])
     expect(servers[0]).toMatchObject({ serverName: 'shared-tools', args: ['global.js'] })
-    expect(servers[2].shadowed).toBe(true)
-    expect(servers[1].shadowed).toBeUndefined()
+    expect(servers[2]!.shadowed).toBe(true)
+    expect(servers[1]!.shadowed).toBeUndefined()
 
     cleanHome()
     expect(listMcpScoped(profile, home).servers.every(row => row.scope === 'profile')).toBe(true)
@@ -225,7 +225,7 @@ describe('global patch layer (GitHub issue #2)', () => {
     expect(readFileSync(join(home, 'cordis.patch.yml'), 'utf8')).toContain('shared-tools')
 
     expect(setMcpDisabled(globalDir, id, true)).toBe(true)
-    expect(listMcp(home)[0].disabled).toBe(true)
+    expect(listMcp(home)[0]!.disabled).toBe(true)
     expect(removeMcp(globalDir, id)).toBe(true)
     expect(listMcp(home)).toHaveLength(0)
     expect(listMcp(profile).some(row => row.serverName === 'shared-tools')).toBe(false)
@@ -235,7 +235,8 @@ describe('global patch layer (GitHub issue #2)', () => {
 describe('mcpRowToInput', () => {
   it('rebuilds a create request carrying identity fields but not the id', () => {
     const rows = listMcp(profile)
-    const source = rows[0]
+    expect(rows.length).toBeGreaterThan(0)
+    const source = rows[0]!
     const input = mcpRowToInput(source)
     expect(input.id).toBe('')
     expect(input.serverName).toBe(source.serverName)

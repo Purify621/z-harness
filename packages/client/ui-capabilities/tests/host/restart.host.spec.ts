@@ -17,7 +17,7 @@ describe('dshLaunch', () => {
   it('resolves a relative source entry to an absolute path', () => {
     const launch = dshLaunch(['node', 'apps/cli/src/bin.js'], [])
     expect(launch.args[0]).toMatch(/^(?:[A-Za-z]:)?[\\/]/)
-    expect(launch.cwd).toBe(launch.args[0].replace(/[\\/]bin\.js$/, ''))
+    expect(launch.cwd).toBe(launch.args[0]!.replace(/[\\/]bin\.js$/, ''))
   })
   it('falls back to the bare dsh shim for unknown entries, keeping runtime args', () => {
     expect(dshLaunch(['node', '/somewhere/server.js', 'web'])).toMatchObject({ file: 'dsh', args: ['web'], viaShell: process.platform === 'win32' })

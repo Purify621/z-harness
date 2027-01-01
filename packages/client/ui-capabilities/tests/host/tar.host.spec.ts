@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { extractTarGz } from '../../src/tar.ts'
-import { tarEntry } from './tar-fixture.ts'
+import { tarEntry } from './tar-fixture.host.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-caps-tar-'))
 afterAll(() => { rmSync(root, { recursive: true, force: true }) })

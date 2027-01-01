@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { addGitRepo, addLocalRepo, detectSkillRoots, parseGitHubSource } from '../../src/repos.ts'
 import { loadState, removeSkillRoot } from '../../src/state.ts'
 import { removeTree } from '../../src/rmtree.ts'
-import { tarEntry } from './tar-fixture.ts'
+import { tarEntry } from './tar-fixture.host.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-caps-repos-'))
 afterAll(() => { rmSync(root, { recursive: true, force: true }) })
@@ -109,15 +109,15 @@ describe('addLocalRepo', () => {
     const entry = await addLocalRepo(source, home)
     expect(entry.roots).toHaveLength(1)
     // The scan root is the material dir; its single child is a link to source.
-    const children = readdirSync(entry.roots[0])
+    const children = readdirSync(entry.roots[0]!)
     expect(children).toHaveLength(1)
-    expect(readFileSync(join(entry.roots[0], children[0], 'SKILL.md'), 'utf8')).toContain('solo')
+    expect(readFileSync(join(entry.roots[0]!, children[0]!, 'SKILL.md'), 'utf8')).toContain('solo')
 
     // Removing the entry deregisters; the caller then deletes the material
     // dir (the junction wrapper) — never the linked source.
     expect(removeSkillRoot(entry.id, home)).toMatchObject({ id: entry.id })
-    removeTree(entry.roots[0])
-    expect(existsSync(entry.roots[0])).toBe(false)
+    removeTree(entry.roots[0]!)
+    expect(existsSync(entry.roots[0]!)).toBe(false)
     expect(existsSync(join(source, 'SKILL.md'))).toBe(true)
   })
 
@@ -152,7 +152,7 @@ describe('addGitRepo', () => {
     expect(entry.kind).toBe('git')
     expect(entry.label).toBe('obra/superpowers')
     expect(entry.roots).toHaveLength(1)
-    expect(readFileSync(join(entry.roots[0], 'brainstorming', 'SKILL.md'), 'utf8')).toContain('brainstorming')
+    expect(readFileSync(join(entry.roots[0]!, 'brainstorming', 'SKILL.md'), 'utf8')).toContain('brainstorming')
     expect(loadState(home).skillRoots.map(row => row.label)).toContain('obra/superpowers')
   })
 
@@ -164,9 +164,9 @@ describe('addGitRepo', () => {
     const entry = await addGitRepo('someone/solorepo', { dshHome: home, fetcher })
     expect(entry.roots).toHaveLength(1)
     // The material dir is the scan root; the checkout is its one child.
-    const children = readdirSync(entry.roots[0])
+    const children = readdirSync(entry.roots[0]!)
     expect(children).toEqual(['repo'])
-    expect(readFileSync(join(entry.roots[0], 'repo', 'SKILL.md'), 'utf8')).toContain('solo-repo')
+    expect(readFileSync(join(entry.roots[0]!, 'repo', 'SKILL.md'), 'utf8')).toContain('solo-repo')
   })
 
   it('rejects re-registering the same repo', async () => {

@@ -21,7 +21,7 @@ const pluginDir = join(srcDir, '..')
 // the same parent directory (src → repo → parent).
 const repoRoot = join(srcDir, '..', '..', 'deepseek-harness')
 const guard = existsSync(join(repoRoot, 'apps', 'cli', 'src', 'bin.ts'))
-const [nodeMajor, nodeMinor] = process.version.slice(1).split('.').map(Number)
+const [nodeMajor = 0, nodeMinor = 0] = process.version.slice(1).split('.').map(Number)
 const nodeOk = (nodeMajor === 22 && nodeMinor >= 19) || nodeMajor >= 24
 
 const smokeRoot = mkdtempSync(join(tmpdir(), 'dsh-plugin-capabilities-smoke-'))
