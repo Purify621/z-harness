@@ -102,3 +102,29 @@ it('derives first intake for pre-upgrade manual records and keeps their display 
   if (!current || current.removed) throw new Error('Missing manual file')
   expect(row(key, current)).toMatchObject({ firstSource: 'manual', firstTime: 10, time: 20, favorite: true })
 })
+
+it('isolates independent snapshots from attachment identities and strips backing object keys', async () => {
+  const table = catalogTable()
+  const object = 'a'.repeat(64)
+  const snapshot: Candidate = { name: 'report.csv', bytes: 8, media: 'text/csv',
+    location: { kind: 'copy', object, instance: '3a2df47b-ad25-4d70-b890-c361366339de' } }
+  const dedup: Candidate = { ...snapshot, location: { kind: 'copy', object } }
+  const first = await register(table, snapshot)
+  const second = await register(table, dedup)
+  expect(first).not.toBe(second)
+  expect(second).toBe(identity({ kind: 'file', file: attachment }))
+  const saved = table.get(first)
+  if (!saved || saved.removed) throw new Error('Missing snapshot')
+  expect(row(first, saved)).toMatchObject({ mode: 'copy', independent: true, firstSource: 'manual' })
+  expect(JSON.stringify(row(first, saved))).not.toContain('3a2df47b-ad25-4d70-b890-c361366339de')
+  expect(row(first, saved)).not.toHaveProperty('location')
+})
+
+it('uses a stable safe fallback name for an unnamed user image', () => {
+  const image = { attachmentId, bytes: 12, width: 1, height: 2, mediaType: 'image/png' as const }
+  const event = { ...user, data: { ...user.data, content: [{ type: 'image' as const, attachment: image }] } }
+  expect(collect(header, event)).toMatchObject([[
+    { name: 'image-aaaaaaaa.png', media: 'image/png', bytes: 12 },
+    { session: header.id, source: 'submitted' },
+  ]])
+})

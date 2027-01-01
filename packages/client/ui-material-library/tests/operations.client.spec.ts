@@ -62,3 +62,26 @@ it('requires an attested native file for reference creation or relinking', async
       name: 'MaterialError', code: 'MATERIAL_RELINK_REQUIRES_NATIVE_FILE', message: 'Cannot relink without a native file',
     })
 })
+
+it('creates a valid ZIP from successful reads, with flat unique names and unchanged bytes', async () => {
+  const { unzipSync, strFromU8 } = await import('fflate/browser')
+  const first = new File(['first'], 'report.csv')
+  const second = new File(['second'], 'REPORT.csv')
+  const saved = new Map([[a, first], [b, second]])
+  const result = await exportFiles([file, { ...file, id: b }], 4096, new AbortController().signal, saved)
+  expect(result.name).toBe('materials.zip')
+  expect(result.type).toBe('application/zip')
+  const contents = unzipSync(new Uint8Array(await result.arrayBuffer()))
+  expect(Object.fromEntries(Object.entries(contents).map(([name, bytes]) => [name, strFromU8(bytes)])))
+    .toEqual({ 'report.csv': 'first', 'REPORT (2).csv': 'second' })
+})
+
+it('rejects absent selections, real payload growth and cancellation without a partial archive', async () => {
+  const controller = new AbortController()
+  const items = [{ ...file, bytes: 1 }, { ...file, id: b, bytes: 1 }]
+  await expect(exportFiles([], 20, controller.signal)).rejects.toThrow(RangeError)
+  const first = new File(['x'.repeat(200)], 'report.csv')
+  await expect(exportFiles(items, 20, controller.signal, new Map([[a, first]]))).rejects.toThrow(RangeError)
+  controller.abort()
+  await expect(exportFiles(items, 4096, controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+})
