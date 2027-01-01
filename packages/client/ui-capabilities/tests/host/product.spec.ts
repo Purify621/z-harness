@@ -134,9 +134,9 @@ it('rejects malformed module indexes, manifests, and unsafe distributable resour
   mkdirSync(join(skill, 'agents'))
   const agent = join(skill, 'agents', 'openai.yaml')
   writeFileSync(agent, 'interface: {}\n')
-  expect(loadProduct(dir).skills.get(skill)).not.toHaveProperty('title')
+  expect([...loadProduct(dir).skills.values()][0]).not.toHaveProperty('title')
   writeFileSync(agent, 'interface:\n  display_name: Demo\n  kind: analysis\n')
-  expect(loadProduct(dir).skills.get(skill)).toMatchObject({ title: 'Demo', kind: 'analysis' })
+  expect([...loadProduct(dir).skills.values()][0]).toMatchObject({ title: 'Demo', kind: 'analysis' })
 })
 
 it('validates product MCP endpoints and reserved authentication headers without connecting', () => {
