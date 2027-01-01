@@ -106,7 +106,15 @@ export function apply(ctx: CapabilitiesClientContext): void {
   const wsQuery = (workspace?: string): string =>
     workspace === undefined || workspace === '' ? '' : `&workspace=${encodeURIComponent(workspace)}`
 
+  const desktop = globalThis as {
+    __DSH_DIRECTORY_PICKER__?: { pick: () => Promise<string | null> }
+    __DSH_HOST_PATHS__?: { pathFor: (file: File) => string }
+  }
   const skillsInjected: SkillsInjected = {
+    pickFolder: desktop.__DSH_DIRECTORY_PICKER__?.pick,
+    pathFor: desktop.__DSH_HOST_PATHS__?.pathFor,
+    sources: () => fetchJson('/dsh-plugin-capabilities/sources'),
+    saveSource: (id, value) => post('/dsh-plugin-capabilities/sources', { id, value }) as ReturnType<NonNullable<SkillsInjected['sources']>>,
     list: (options?: { workspace?: string }) =>
       fetchJson<{ skills: SkillRowView[] }>(`/dsh-plugin-capabilities/skills?1=1${wsQuery(options?.workspace)}`),
     get: (name: string, options?: { workspace?: string }) =>

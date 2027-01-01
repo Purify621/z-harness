@@ -45,6 +45,9 @@ it('mounts the provider and routes on the fake host and releases route registrat
       },
     },
     skills: {
+      registerInvocationBlocker: () => () => {},
+      registerSourceFilter: () => ({ refresh() {}, dispose() {} }),
+      observeLoads: () => () => {},
       registerDisabledFiles: () => () => {},
       list: () => Promise.resolve([]),
       get: () => Promise.resolve(undefined),

@@ -1,4 +1,6 @@
 ---
+metadata:
+  zharnessModule: cos-cost
 name: cos-cost-production-analysis
 description: 追溯生产成本系统数量、系统单价、领料退料和历史同图号价格，并预览将重算的生产单。用户询问某行单价从哪来、领了多少、历史价格能否参考、重算会影响哪些单时使用。真正改单转到生产成本受控写操作技能。
 whenToUse: "追溯生产成本单价、领退料和历史价格。可以这样问：这一行单价从哪来？重算会影响哪些生产单？"

@@ -1,5 +1,5 @@
 import { readInstallerLocales, renderInstallerStrings } from './installer-locales.mjs'
-import { loadProduct } from '../../../packages/client/ui-capabilities/src/product.ts'
+import { productDistribution } from '../../../packages/client/ui-capabilities/src/distribution.ts'
 import { readProductBrand } from '../../../brand/product.mjs'
 import { officePackageDirectories } from '../../../scripts/libreoffice-packages.mjs'
 import { sharedTextureAddonNames, verifySharedTextureAddons } from './verify-shared-texture.mjs'
@@ -116,6 +116,7 @@ export function createElectronBuilderConfig(
   const buildVersion = resolveDesktopBuildVersion(env, productVersion)
   const packaged = resolveDesktopBuildCommit(env)
   const brand = env.DSH_PRODUCT_BRAND === '1' ? readProductBrand() : undefined
+  const distribution = brand && productDistribution(fileURLToPath(new URL('../../../brand', import.meta.url)))
   const productName = brand?.packageName ?? 'DeepSeek Harness'
   const displayName = brand?.displayName ?? productName
   return {
@@ -184,12 +185,6 @@ export function createElectronBuilderConfig(
       { from: brand?.logoPath ?? fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
       ...(brand === undefined ? [] : [
         { from: fileURLToPath(new URL('../../../brand/product.json', import.meta.url)), to: 'brand/product.json' },
-        { from: fileURLToPath(new URL('../../../brand/services.json', import.meta.url)), to: 'brand/services.json' },
-        {
-          from: fileURLToPath(new URL('../../../brand/capabilities', import.meta.url)),
-          to: 'brand/capabilities',
-          filter: loadProduct(fileURLToPath(new URL('../../../brand', import.meta.url))).files,
-        },
         { from: brand.logoPath, to: 'brand/logo.png' },
       ]),
       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
@@ -220,6 +215,7 @@ export function createElectronBuilderConfig(
       writeUpdateInfo: false,
     },
     beforePack: async context => {
+      if (distribution) console.log('智界业务能力打包清单\n' + distribution.inventory)
       await verifySharedTextureAddons(fileURLToPath(new URL('..', import.meta.url)), { platform: resolvedPlatform, arch: resolvedArch })
       const office = await officePackageDirectories(buildPaths.dsh, { platform: resolvedPlatform, arch: resolvedArch })
       const patterns = office.map(directory => `**/${relative(buildPaths.dsh, directory).split(sep).join('/')}/**/*`)
@@ -237,6 +233,10 @@ export function createElectronBuilderConfig(
     afterPack: async context => {
       const { verifyDesktopRuntime } = await import('../lib/types/runtime-tree.js')
       const resourcesDir = context.packager.getResourcesDir(context.appOutDir)
+      if (distribution) {
+        distribution.write(join(resourcesDir, 'brand'))
+        console.log('智界业务能力资源校验通过  ' + distribution.summary)
+      }
       if (resolvedPlatform === 'darwin' && update !== undefined) {
         await writeMacOSAppUpdateConfig(resourcesDir, resolveMacOSAppUpdateFeed(context.packager.config.publish),
           context.packager.appInfo.updaterCacheDirName)

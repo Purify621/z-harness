@@ -9,7 +9,9 @@ kind: "package-reference"
 
 ## 概述
 
-agent 可以在会话期间发现并加载 skill。对于注册了 `skill` 工具的作用域中的每个 Agent，只要存在模型可调用的 skill 或发现不完整，就会在首次请求前生成持久目录。工具加载完整指令；用户可以用 `/name` 调用用户可调用的 skill。条目、模型可调用性和完整性变化会追加替换目录。发现不完整时会发布已确认的 skill 并附带警告，即使没有确认任何 skill。可配置 `catalogDescriptionMaxLength` 来限制描述长度。
+来源过滤在列表和按名称查找的同名裁决前生效。模型或用户显式调用成功加载后，观察者会收到摘要；浏览设置不计为调用。
+
+agent 在会话期间发现及加载 skill。对作用域中有 `skill` 工具的每个 Agent，模型可调用 skill 或不完整发现会在首次请求前生成持久目录。工具加载完整指令；用户通过 `/name` 调用用户可调用的 skill。条目、模型可调用性或完整性变化会追加替换目录。发现不完整时会提示警告并发布已确认的 skill，即使没有确认任何 skill。配置 `catalogDescriptionMaxLength` 可限制描述长度。
 
 ## 目录
 

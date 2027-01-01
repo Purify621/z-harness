@@ -1,4 +1,6 @@
 ---
+metadata:
+  zharnessModule: cos-sc
 name: warehouse-inbound-triage-template
 description: 将采购入库积压按需提交、待审批、待过账、重新过账和异常阻塞进行分流，并按老化区间排序。用户询问仓库今日待办、未处理入库单、待审批、待过账、撤销后待处理、入库单积压、仓储班前会或哪个入库单卡住时使用。
 whenToUse: "按状态和老化分流采购入库积压。可以这样问：仓库今天有哪些未处理入库单？哪张入库单卡最久？"

@@ -1,4 +1,6 @@
 ---
+metadata:
+  zharnessModule: cos-sc
 name: quality-inspector-agent
 description: 处理已启批未质检待办、来料检验、样品检验通知和小批量试用报告。用户询问待检批次、开始检验、提交检验结果或查看试用报告时使用。写操作必须先预检并取得当前计划确认。
 whenToUse: "处理待检批次、来料检验和试用报告，写操作需确认。可以这样问：现在有哪些待检批次？提交这批来料检验结果。"

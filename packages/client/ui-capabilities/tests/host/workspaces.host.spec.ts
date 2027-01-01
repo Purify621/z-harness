@@ -10,6 +10,9 @@ function hostWith(registry: unknown): CapabilitiesHost {
     bail: () => undefined,
     skills: {
       catalogDescription: skill => skill.description,
+      registerInvocationBlocker: () => () => undefined,
+      registerSourceFilter: () => ({ refresh() {}, dispose() {} }),
+      observeLoads: () => () => undefined,
       registerDisabledFiles: () => () => undefined,
       list: () => Promise.resolve([]),
       get: () => Promise.resolve(undefined),

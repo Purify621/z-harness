@@ -75,6 +75,66 @@ it('keeps the filtered catalog behind details and changes only selected skills i
   expect(screen.getByDisplayValue('finance')).toBeDefined()
 })
 
+it('keeps the catalog in place until sources arrive and ignores late responses after switching tabs', async () => {
+  const pending = Promise.withResolvers<{ sources: { id: string; value: boolean }[] }>()
+  const sources = vi.fn(() => pending.promise)
+  const injected: SkillsInjected = {
+    sources, list: async () => ({ skills: [] }), roots: async () => ({ roots: [] }),
+    workspaces: async () => ({ supported: false, items: [] }),
+    get: unused, policy: unused, save: unused, remove: unused, open: unused, copy: unused,
+    addRoot: unused, removeRoot: unused, importSkills: unused,
+  }
+  const view = render(<SkillsTab injected={injected} t={t} />)
+  const search = screen.getByRole('searchbox')
+  fireEvent.change(search, { target: { value: 'reports' } })
+  const open = screen.getByText(zh.manageSources)
+  fireEvent.click(open)
+  expect(screen.getByDisplayValue('reports')).toBe(search)
+  expect(screen.queryByText(zh.foreignSources)).toBeNull()
+  view.rerender(<SkillsTab injected={injected} t={t} active={false} />)
+  await act(async () => { pending.resolve({ sources: [{ id: 'personal', value: true }] }) })
+  view.rerender(<SkillsTab injected={injected} t={t} active />)
+  expect(screen.queryByText(zh.foreignSources)).toBeNull()
+  fireEvent.click(open)
+  expect(await screen.findByText(zh.foreignSources)).toBeDefined()
+  fireEvent.click(screen.getByRole('button', { name: /返回技能列表/ }))
+  expect(screen.getByRole('searchbox')).toBe(search)
+  expect(document.activeElement).toBe(open)
+  expect(sources).toHaveBeenCalledTimes(2)
+})
+
+it('selects desktop skill folders and Markdown files without carrying paths across formats', async () => {
+  const importSkills = vi.fn(async () => ({ ok: true, imported: [], skipped: [], failed: [] }))
+  const injected: SkillsInjected = {
+    list: async () => ({ skills: [] }), roots: async () => ({ roots: [] }),
+    workspaces: async () => ({ supported: false, items: [] }),
+    get: unused, policy: unused, save: unused, remove: unused, open: unused, copy: unused,
+    addRoot: unused, removeRoot: unused, importSkills,
+    pickFolder: async () => 'D:/skills', pathFor: file => 'D:/docs/' + file.name,
+  }
+  render(<SkillsTab injected={injected} t={t} />)
+  fireEvent.click(screen.getByText(zh.importSkills))
+  expect(await screen.findByRole('button', { name: zh.importChooseZip })).toBeDefined()
+  const run = screen.getByRole('button', { name: zh.importRun })
+  expect(run.hasAttribute('disabled')).toBe(true)
+  const choose = async (name: string) => {
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(zh.importSourceKind) }))
+    fireEvent.click(await screen.findByRole('menuitem', { name }))
+  }
+  await choose(zh.importKindFolder)
+  fireEvent.click(screen.getByRole('button', { name: zh.importChooseFolder }))
+  expect(await screen.findByDisplayValue('D:/skills')).toBeDefined()
+  fireEvent.click(run)
+  await waitFor(() => { expect(importSkills).toHaveBeenCalledWith(expect.objectContaining({ source: { kind: 'folder', path: 'D:/skills' } })) })
+  await choose(zh.importKindFile)
+  expect(run.hasAttribute('disabled')).toBe(true)
+  const input = document.querySelector('input[type=file][accept=".md"]')!
+  fireEvent.change(input, { target: { files: [new File(['text'], 'notes.md')] } })
+  expect(screen.getByDisplayValue('D:/docs/notes.md')).toBeDefined()
+  fireEvent.click(run)
+  await waitFor(() => { expect(importSkills).toHaveBeenCalledWith(expect.objectContaining({ source: { kind: 'file', path: 'D:/docs/notes.md' } })) })
+})
+
 it('reviews a pasted server before saving and rejects multiple entries', async () => {
   const save = vi.fn(async () => ({ ok: true, id: 'test', applied: true }))
   const injected: McpInjected = {
@@ -129,21 +189,38 @@ it('hides open-folder for product skills and keeps a single-row connection test'
   expect(screen.queryByText(zh.openFolder)).toBeNull()
   expect(screen.getByText(zh.copyAsPersonal)).toBeDefined()
 
+  cleanup()
+  const openServer = vi.fn()
+  const locked: SkillsInjected = { ...skills, list: async () => {
+    const original = (await skills.list()).skills[0]!
+    return { skills: [{ ...original, policyEditable: false, copyable: false,
+      invocation: { modelInvocable: false, userInvocable: false },
+      product: { ...original.product!, services: [{ serverName: 'cos-cost', state: 'disabled' }] } }] }
+  } }
+  render(<SkillsTab injected={locked} t={t} onOpenMcp={openServer} />)
+  expect(await screen.findByText(zh.modulePaused, { exact: false })).toBeDefined()
+  expect(screen.queryByRole('switch')).toBeNull()
+  fireEvent.click(screen.getByText(zh.viewServer))
+  expect(openServer).toHaveBeenCalledWith('cos-cost')
+
   const mcp: McpInjected = {
     list: async () => ({ servers: [
       { id: 'product:cos-cost', serverName: 'cos-cost', transport: 'streamable-http', disabled: false, scope: 'global', product: true,
-        module: { name: '成本中心', version: '1.0.0' }, skillCount: 7, url: 'http://10.10.0.233:18008/mcp',
+        module: { id: 'cos-cost', name: '成本中心', version: '1.0.0' }, skillCount: 7, url: 'https://example.com/cost/mcp',
         runtime: { state: 'failed', reason: 'gave-up', lastError: 'SocketError: other side closed' } },
       { id: 'product:cos-sc', serverName: 'cos-sc', transport: 'streamable-http', disabled: false, scope: 'global', product: true,
-        module: { name: '供应链', version: '1.0.0' }, skillCount: 27, url: 'http://10.10.0.233:18009/mcp',
+        module: { name: '供应链', version: '1.0.0' }, skillCount: 27, url: 'https://example.com/supply/mcp',
         runtime: { state: 'connected', toolCount: 3 } },
     ] }),
     check, retry: unused, desktop: true, save: unused, toggle: unused, remove: unused, scanImport: unused,
     applyImport: unused, copy: unused, restart: unused,
   }
   cleanup()
-  render(<McpTab injected={mcp} t={t} />)
+  const openSkills = vi.fn()
+  render(<McpTab injected={mcp} t={t} onOpenSkills={openSkills} />)
   expect(await screen.findByText('成本中心')).toBeDefined()
+  fireEvent.click(screen.getByText(zh.relatedSkills + ' 7'))
+  expect(openSkills).toHaveBeenCalledWith('cos-cost')
   expect(screen.getByText((_, node) => node?.classList.contains('dpc-count') === true && node.textContent === '共 2 · 已连接 1 · 异常 1')).toBeDefined()
   fireEvent.click(screen.getAllByText(zh.checkLabel)[0]!)
   await waitFor(() => { expect(check).toHaveBeenCalledTimes(1) })

@@ -1,4 +1,6 @@
 ---
+metadata:
+  zharnessModule: cos-cost
 name: cos-cost-production-write
 description: 在智界内受控修改生产成本：改明细数量和核对单价、填报完成、撤销完成、重算、补充取价、拉取领料数量。用户要求改生产成本、保存、完成、重算或拉领料时使用。
 whenToUse: "在确认后修改生产成本明细、完成、重算或拉取领料。可以这样问：把这张生产成本单的数量改掉并重算。"

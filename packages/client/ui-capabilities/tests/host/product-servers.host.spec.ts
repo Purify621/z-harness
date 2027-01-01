@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
+import type { McpListResult } from '../../src/mcp.ts'
 import type { ProductCatalog, ProductServer } from '../../src/product.ts'
 import { productServers, PRODUCT_MCP_RECOVERY_MS, PRODUCT_MCP_RECONNECT, PRODUCT_MCP_STARTUP_TIMEOUT_MS } from '../../src/product-servers.ts'
 import { removeMcp, upsertMcp } from '../../src/mcp.ts'
@@ -31,10 +32,16 @@ it('mounts only available product servers, honors persistent disable and user sh
     plugin, bail, logger,
     effect: (setup: () => () => void) => { close = setup() },
   })
-  const catalog: ProductCatalog = { servers: [server], files: [], roots: [], skills: new Map(), keys: new Map() }
+  const catalog: ProductCatalog = {
+    servers: [server], files: [], roots: [], skills: new Map(), keys: new Map(),
+    modules: new Map([[server.module.id, server.module]]),
+    selections: [{ id: server.module.id, enabled: true }],
+    endpoints: new Map(),
+  }
   vi.useFakeTimers()
   try {
-    const manager = productServers(ctx, catalog, profile, home)
+    const update = vi.fn<(listing: McpListResult) => void>()
+    const manager = productServers(ctx, catalog, profile, home, update)
     await manager.reconcile()
     expect(plugin).toHaveBeenCalledTimes(1)
     expect(plugin).toHaveBeenCalledWith(expect.objectContaining({ inject: ['tools', 'credentials'] }), expect.objectContaining({
@@ -51,6 +58,7 @@ it('mounts only available product servers, honors persistent disable and user sh
     await manager.toggle(server.id, true)
     expect(disposeFiber).toHaveBeenCalledOnce()
     expect(manager.list().servers).toMatchObject([{ id: server.id, disabled: true }])
+    expect(update.mock.calls.at(-1)?.[0]).toMatchObject({ servers: [{ id: server.id, disabled: true }] })
     await vi.advanceTimersByTimeAsync(PRODUCT_MCP_RECOVERY_MS)
     expect(retry).toHaveBeenCalledOnce()
     await expect(manager.toggle('unknown', false)).rejects.toMatchObject({ code: 'UNKNOWN_PRODUCT_SERVER' })
@@ -60,7 +68,12 @@ it('mounts only available product servers, honors persistent disable and user sh
     const id = upsertMcp(profile, { id: '', serverName: 'reports', transport: 'stdio', command: 'unused', args: [] })
     await manager.reconcile()
     expect(disposeFiber).toHaveBeenCalledTimes(2)
-    expect(manager.list().servers).toMatchObject([{ id: server.id, shadowed: true }, { id, serverName: 'reports' }])
+    expect(manager.list().servers).toMatchObject([
+      { id: server.id, shadowed: true }, { id, serverName: 'reports' },
+    ])
+    expect(update.mock.calls.at(-1)?.[0]).toMatchObject({
+      servers: [{ id: server.id, shadowed: true }, { id }],
+    })
     expect(removeMcp(profile, id)).toBe(true)
     // Failure must be surfaced and logged, without breaking the next queued attempt.
     plugin.mockImplementationOnce(() => { throw new Error('context closed') })

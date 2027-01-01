@@ -1,4 +1,6 @@
 ---
+metadata:
+  zharnessModule: cos-sc
 name: supply-chain-management-agent
 description: 执行供应链管理智能体的只读治理工作流，覆盖交付风险、履约卡点、跟进任务SLA、源数据质量和仓库入库积压。用户需要管理驾驶舱、供应链例会、供应商或采购员风险集中度、SLA治理、数据质量监督、仓库积压可视化或当前状态决策简报时使用。
 whenToUse: "汇总交付风险、履约卡点和仓库入库积压。可以这样问：今天供应链例会要看哪些风险？仓库入库积压最严重的是哪些？"

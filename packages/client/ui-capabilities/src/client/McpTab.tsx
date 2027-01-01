@@ -16,7 +16,7 @@ export type McpScope = 'global' | 'profile'
 
 export interface McpRow {
   product?: boolean
-  module?: { name: string; version: string }
+  module?: { id?: string; name: string; version: string }
   skillCount?: number
   id: string
   serverName: string
@@ -292,6 +292,8 @@ function hostOf(url: string | undefined): string {
 /** One MCP server card; Button handlers stay stable via useCallback. */
 function McpServerCard(props: {
   row: McpRow
+  serverTarget?: { name: string } | undefined
+  onOpenSkills?: ((id: string) => void) | undefined
   t: Translate
   busy: boolean
   now: number
@@ -304,6 +306,10 @@ function McpServerCard(props: {
   onDelete: (row: McpRow) => void
 }): ReactElement {
   const { row, t, busy, now, check, onRetry, onCheck, onCopy, onToggle, onEdit, onDelete } = props
+  const card = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    if (row.product && props.serverTarget?.name === row.serverName) card.current?.focus()
+  }, [props.serverTarget, row.product, row.serverName])
   const runtime = row.runtime
   const state = runtimeState(row)
   const checkClick = useCallback((): void => { onCheck(row) }, [onCheck, row])
@@ -324,13 +330,18 @@ function McpServerCard(props: {
   const address = row.product ? `${row.serverName} · ${hostOf(row.url)}` : addressOf(row)
   let source = t(row.scope === 'global' ? 'scopeGlobal' : 'scopeProfile')
   if (row.product) source = t('sourceProduct')
+  const relatedSkillsLabel = row.product ? t('relatedSkills') + ' ' + String(row.skillCount ?? 0) : ''
   return (
-    <li className="dpc-card dpc-mcp">
+    <li className="dpc-card dpc-mcp" tabIndex={-1} ref={card}>
       <strong className="dpc-cardTitle dpc-mcpName" title={title}>{title}</strong>
       <div className="dpc-mcpMeta">
         <span className="dpc-tag dpc-mcpSource" data-kind={row.product || row.scope === 'global' ? 'source' : undefined}
           title={source}>{source}</span>
-        <span className="dpc-mcpSkills">{row.product ? `${t('relatedSkills')} ${row.skillCount}` : ''}</span>
+        {row.product && row.module?.id && row.skillCount && props.onOpenSkills
+          ? <button type="button" className="dpc-link dpc-mcpSkills" onClick={() => {
+            if (row.module?.id) props.onOpenSkills?.(row.module.id)
+          }}>{t('relatedSkills')} {row.skillCount}</button>
+          : <span className="dpc-mcpSkills">{relatedSkillsLabel}</span>}
       </div>
       <span className="dpc-tag dpc-mcpStatus" data-state={state}>{statusLabel}</span>
       <p className="dpc-cardDesc dpc-mcpAddr" title={address}>{address}</p>
@@ -369,7 +380,7 @@ function McpServerCard(props: {
   )
 }
 
-export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?: CapabilitiesSectionProps['leaveGuard'] }): ReactElement {
+export function McpTab(props: { t: Translate; injected: McpInjected; serverTarget?: { name: string } | undefined; onOpenSkills?: (id: string) => void; leaveGuard?: CapabilitiesSectionProps['leaveGuard'] }): ReactElement {
   const { t, injected } = props
   const [servers, setServers] = useState<McpRow[] | null>(null)
   const [editor, setEditor] = useState<EditorState | null>(null)
@@ -822,7 +833,7 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
         </div>
 
         <div className="dpc-scroll">
-          {servers === null && <p className="dpc-empty">{t('loading')}</p>}
+          {servers === null && <p className="dpc-empty" role="status">{t('loading')}</p>}
           {servers !== null && servers.length === 0 && <div className="dpc-guide">
             <h3>{t('emptyMcp')}</h3><p>{t('guide')}</p>
             <Button variant="outline" onClick={openCreate}>{t('paste')}</Button>
@@ -835,6 +846,8 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
                 <McpServerCard
                   key={`${row.scope}/${row.id}`}
                   row={row}
+                  onOpenSkills={props.onOpenSkills}
+                  serverTarget={props.serverTarget}
                   t={t}
                   busy={busy}
                   now={now}
@@ -878,7 +891,7 @@ export function McpTab(props: { t: Translate; injected: McpInjected; leaveGuard?
             </div>
             {importOpen && <>
               <p className="dpc-intro">{t('importIntro')}</p>
-              {importItems === null && <p className="dpc-empty">{t('loading')}</p>}
+              {importItems === null && <p className="dpc-empty" role="status">{t('loading')}</p>}
               {importItems !== null && importItems.length === 0 && <p className="dpc-empty">{t('importEmpty')}</p>}
               {importItems !== null && importItems.length > 0 && (
                 <div className="dpc-importScroll">

@@ -1,4 +1,6 @@
 ---
+metadata:
+  zharnessModule: cos-cost
 name: cos-cost-stage-compare
 description: 按产品图号对比报价、设计、生产成本的总金额和分项差异。用户询问某图号报价和设计差多少、生产比设计高在哪些材料、三阶段成本对比时使用。
 whenToUse: "对比同一图号的报价、设计、生产成本。可以这样问：这个图号报价和设计差多少？生产比设计高在哪些材料？"

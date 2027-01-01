@@ -32,6 +32,9 @@ it('manages account skill and MCP records without crossing the selected workspac
       },
     },
     skills: {
+      registerInvocationBlocker: () => () => {},
+      registerSourceFilter: () => ({ refresh() {}, dispose() {} }),
+      observeLoads: () => () => {},
       registerDisabledFiles(files) {
         for (const file of files) disabled.add(file)
         return () => { for (const file of files) disabled.delete(file) }

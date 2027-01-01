@@ -3,5 +3,5 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write brand/README.md
 /4-0-product-brand-layer:
-  en: 8693c203a9501d77
-  zh: c9025e9c1b2d28e2
+  en: 82293256cd81e740
+  zh: 8e70fe8dde91c114

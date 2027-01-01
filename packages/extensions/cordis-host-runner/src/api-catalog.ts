@@ -5283,6 +5283,29 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the bounded summary before escaping for display in a model message.',
       },
       {
+        signature: 'registerSourceFilter(allows: (skill: SkillSummary) => boolean): { refresh(): void; dispose(): void }',
+        description: 'Filter candidates before layer precedence and name resolution, including direct lookups.',
+        parameters: [{ name: 'allows', description: 'Synchronous discovery policy.' }],
+        returns: 'Cache invalidator for preference changes and registration disposer.',
+      },
+      {
+        signature: 'observeLoads(observe: (skill: SkillSummary) => void): () => void',
+        description: 'Register a listener for successful model or explicit user skill invocations.',
+        parameters: [{ name: 'observe', description: 'Receives successful invocation loads without the instruction body.' }],
+        returns: 'Registration disposer.',
+      },
+      {
+        signature: 'recordLoad(skill: SkillDefinition): void',
+        description: 'Notify registered observers after a skill has been successfully loaded for an invocation.',
+        parameters: [{ name: 'skill', description: 'Definition accepted for model or explicit user invocation.' }],
+      },
+      {
+        signature: 'registerInvocationBlocker(blocked: (skill: SkillSummary) => boolean): () => void',
+        description: 'Apply transient dependency restrictions without changing file preferences.',
+        parameters: [{ name: 'blocked', description: 'Whether a local skill has a disabled dependency.' }],
+        returns: 'Disposer for the restriction.',
+      },
+      {
         signature: 'registerDisabledFiles(files: ReadonlySet<string>): () => void',
         description: 'Suppress both invocation paths for local files across registry layers. The owner publishes a new set after each durable change and disposes it on unload.',
         parameters: [{ name: 'files', description: 'absolute file paths owned by this registration.' }],
@@ -13528,7 +13551,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SkillCandidate',
-    declaration: 'export interface SkillCandidate extends SkillSummary {\n    readonly rank: number;\n    readonly locator: unknown;\n    readonly metadata?: Readonly<Record<string, unknown>>;\n}',
+    declaration: 'export interface SkillCandidate extends SkillSummary {\n    readonly rank: number;\n    readonly locator: unknown;\n}',
   },
   {
     name: 'SkillCatalogSnapshot',
@@ -13536,7 +13559,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SkillDefinition',
-    declaration: 'export interface SkillDefinition extends SkillSummary {\n    readonly content: string;\n    readonly metadata?: Readonly<Record<string, unknown>>;\n}',
+    declaration: 'export interface SkillDefinition extends SkillSummary {\n    readonly content: string;\n}',
   },
   {
     name: 'SkillEntry',
@@ -13584,7 +13607,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SkillSummary',
-    declaration: 'export interface SkillSummary {\n    readonly path?: string;\n    readonly name: string;\n    readonly description: string;\n    readonly whenToUse?: string;\n    readonly sourceInvocation?: SkillInvocationPolicy;\n    readonly invocation: SkillInvocationPolicy;\n    readonly source: SkillSource;\n    readonly provider: string;\n    readonly resourceBase?: SkillResourceBase;\n}',
+    declaration: 'export interface SkillSummary {\n    readonly metadata?: Readonly<Record<string, unknown>>;\n    readonly shadowedCount?: number;\n    readonly path?: string;\n    readonly name: string;\n    readonly description: string;\n    readonly whenToUse?: string;\n    readonly sourceInvocation?: SkillInvocationPolicy;\n    readonly invocation: SkillInvocationPolicy;\n    readonly source: SkillSource;\n    readonly provider: string;\n    readonly resourceBase?: SkillResourceBase;\n}',
   },
   {
     name: 'SkillViewOptions',

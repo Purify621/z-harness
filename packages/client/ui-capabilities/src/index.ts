@@ -13,7 +13,8 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadProduct } from './product.ts'
 import { productServers } from './product-servers.ts'
-import { agentSkillMountRoots } from './agents.ts'
+import { mountModulePolicy } from './module-policy.ts'
+import { mountSources } from './source-policy.ts'
 import { activeProfileContext, argvProfile, dshHomeDir, profileDir } from './profile.ts'
 import { mountCapabilitiesRoutes } from './routes.ts'
 import { loadState } from './state.ts'
@@ -54,6 +55,9 @@ function isCapabilitiesHost(value: unknown): value is CapabilitiesHost {
     && 'get' in skills && typeof skills.get === 'function'
     && 'catalogDescription' in skills && typeof skills.catalogDescription === 'function'
     && 'registerDisabledFiles' in skills && typeof skills.registerDisabledFiles === 'function'
+    && 'registerSourceFilter' in skills && typeof skills.registerSourceFilter === 'function'
+    && 'registerInvocationBlocker' in skills && typeof skills.registerInvocationBlocker === 'function'
+    && 'observeLoads' in skills && typeof skills.observeLoads === 'function'
 }
 
 export function apply(ctx: Context, config?: Config): void {
@@ -72,24 +76,13 @@ export function apply(ctx: Context, config?: Config): void {
   const product = config?.product ? loadProduct(brand) : undefined
   ctx.inject(['webServer', 'skills'], (hostCtx: Context) => {
     if (!isCapabilitiesHost(hostCtx)) throw new HarnessError('capabilities host services are unavailable', 'INVALID_CAPABILITIES_HOST')
-    // The web bundle disables the host-plane `skill-filesystem` row on
-    // purpose (presets own per-session discovery). This manager mounts its
-    // own host-plane provider as a CHILD of this plugin: it dies with us,
-    // registers into the registry's global layer (deployment-level providers
-    // are exactly what that layer is for — agents read the merged catalog),
-    // and preset layers keep their semantics (nearest layer still wins
-    // duplicate names). Custom roots, in scan order: the package's own
-    // vendored skills (read-only, update with the plugin), the user's
-    // registered repositories (local paths and GitHub checkouts, managed
-    // from the Settings page), then the foreign-agent skill catalog —
-    // zero-copy, live-synced both ways. Registering or removing a repository
-    // remounts the provider with the new root set; a failed load only means
-    // an empty catalog — the routes keep serving. The agent catalog (Claude
-    // Code, Codex, Gemini, Cursor, …) contributes each existing root plus
-    // parents of nested skill folders, so marketplace-style layouts stay
-    // discoverable through the provider's one-level scan; a newly installed
-    // agent's directory shows up on the next remount or restart.
-    const servers = product && productServers(hostCtx, product, profileDirPath, dshHomeDir())
+    const sources = mountSources(hostCtx.skills, dshHomeDir(), brand)
+    hostCtx.effect(() => () => { sources.dispose() }, 'ui-capabilities: source selection')
+    const modules = product && mountModulePolicy(hostCtx.skills, product, brand)
+    if (modules) hostCtx.effect(() => () => { modules.dispose() }, 'ui-capabilities: module dependencies')
+    const servers = product && modules && productServers(hostCtx, product, profileDirPath, dshHomeDir(), (listing) => {
+      modules.update(listing)
+    })
     let providerFiber: PluginFiber | undefined
     let disposed = false
     const isDisposed = (): boolean => disposed
@@ -111,25 +104,22 @@ export function apply(ctx: Context, config?: Config): void {
             packagedSkillsDir(),
             ...(product?.roots ?? []),
             ...loadState().skillRoots.flatMap(entry => entry.roots),
-            ...agentSkillMountRoots(),
+            ...sources.mounts(),
           ].filter(dir => existsSync(dir))
-          try {
-            providerFiber = hostCtx.plugin(filesystemSkillsPlugin, roots.length > 0 ? { customSkillDirs: roots } : {})
-          } catch (error) {
-            void error
-            // Context already disposed: nothing left to mount for.
-          }
+          providerFiber = hostCtx.plugin(filesystemSkillsPlugin, { customSkillDirs: [...new Set(roots)] })
         })
-        chain = chain.catch(() => undefined)
-        return chain
+        const mounted = chain
+        chain = mounted.catch((error: unknown) => { hostCtx.logger.warn(error) })
+        return mounted
       }
-      void remountProvider()
+      void remountProvider().catch((error: unknown) => { hostCtx.logger.warn(error) })
 
       ctx.effect(
         () => mountCapabilitiesRoutes(hostCtx, {
           profileDirPath,
           dshHomePath: dshHomeDir(),
           remountProvider,
+          sources,
           product,
           servers,
         }),

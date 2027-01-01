@@ -65,6 +65,8 @@ An invocation policy on every skill decides which surfaces may advertise and loa
 | `{ modelInvocable: false, userInvocable: true }` | excluded | included |
 | `{ modelInvocable: false, userInvocable: false }` | excluded | excluded |
 
+Source filters run before duplicate-name selection for listing and direct loading. Dependency blockers suppress both user and model invocation for local skills while retaining read-only summaries and existing preferences. After a successful invocation, registered observers receive summary metadata without instruction content; browsing a detail is not counted.
+
 ### Observable success and failures
 
 A skill that any provider reports appears in the merged catalog, and loading it by its exact kebab-case name returns the body; an invalid name returns no skill rather than throwing. A provider that fails discovery is logged and skipped, and the observation is reported incomplete so consumers can distinguish failed discovery from confirmed absence; an explicit incomplete observation still contributes its candidates. A malformed candidate, catalog observation, or loaded definition fails fast as `SkillError` with `SKILL_INVALID_DEFINITION` — the registry validates names, descriptions, invocation booleans, and provider ownership before caching or returning anything. `SkillError` also carries the `skill` tool's `SKILL_NOT_FOUND` and `SKILL_NOT_MODEL_INVOCABLE` failures and a provider's `SKILL_READ_FAILED`.

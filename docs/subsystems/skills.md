@@ -93,7 +93,7 @@ type SkillSource = 'project-dsh' | 'project-agents' | 'runtime' | 'user-dsh' | '
 
 ## Summaries, candidates, and complete definitions
 
-`SkillSummary` is the registry's invocation-neutral summary shape. Consumers choose which entries and fields to render; the model session catalog uses only model-invocable `name` and `description`, never the body or absolute file path. `SkillInvocationPolicy` normalizes the two independent invocation controls into positive booleans, and every resolved summary, candidate, and definition carries it without turning arbitrary frontmatter into the domain model.
+`SkillSummary` is the registry's invocation-neutral summary shape. Consumers choose which entries and fields to render; the model session catalog uses only model-invocable `name` and `description`, never the body or absolute file path. `SkillInvocationPolicy` normalizes the two independent invocation controls into positive booleans, and every resolved summary, candidate, and definition carries it without turning arbitrary frontmatter into the domain model. Optional provider metadata supports dependency checks across summaries and loads, and `shadowedCount` identifies other candidates hidden by the winning name.
 
 ```ts type-equiv
 /** Invocation controls shared by skill discovery consumers. */
@@ -108,6 +108,10 @@ interface SkillInvocationPolicy {
 ```ts type-equiv
 /** Invocation-neutral skill metadata returned by `ctx.skills.list()`. */
 interface SkillSummary {
+  /** Provider metadata used for dependency checks on both summaries and loads. */
+  readonly metadata?: Readonly<Record<string, unknown>>
+  /** Other candidates hidden by this name in a catalog snapshot. */
+  readonly shadowedCount?: number
   /** Absolute instruction file path when supplied by the provider; absent for virtual skills. */
   readonly path?: string
   /** Kebab-case identifier used to address the skill. */
@@ -152,8 +156,6 @@ interface SkillCandidate extends SkillSummary {
   readonly rank: number
   /** Opaque provider-owned handle passed back to `provider.get()`. */
   readonly locator: unknown
-  /** Parsed optional metadata object from provider-specific skill frontmatter. */
-  readonly metadata?: Readonly<Record<string, unknown>>
 }
 ```
 
@@ -176,8 +178,6 @@ type SkillResourceBase =
 interface SkillDefinition extends SkillSummary {
   /** Markdown instruction body after any provider-specific metadata removal. */
   readonly content: string
-  /** Parsed optional metadata object from frontmatter. */
-  readonly metadata?: Readonly<Record<string, unknown>>
 }
 ```
 
@@ -296,6 +296,33 @@ Layered registry of skill providers, the host+per-scope shape the tools registry
  * @returns the bounded summary before escaping for display in a model message.
  */
 catalogDescription(skill: Pick<SkillSummary, 'description' | 'whenToUse'>, limit: number = DEFAULT_DESCRIPTION_LIMIT): string
+
+/**
+ * Filter candidates before layer precedence and name resolution, including direct lookups.
+ * @param allows Synchronous discovery policy.
+ * @returns Cache invalidator for preference changes and registration disposer.
+ */
+registerSourceFilter(allows: (skill: SkillSummary) => boolean): { refresh(): void; dispose(): void }
+
+/**
+ * Register a listener for successful model or explicit user skill invocations.
+ * @param observe Receives successful invocation loads without the instruction body.
+ * @returns Registration disposer.
+ */
+observeLoads(observe: (skill: SkillSummary) => void): () => void
+
+/**
+ * Notify registered observers after a skill has been successfully loaded for an invocation.
+ * @param skill Definition accepted for model or explicit user invocation.
+ */
+recordLoad(skill: SkillDefinition): void
+
+/**
+ * Apply transient dependency restrictions without changing file preferences.
+ * @param blocked Whether a local skill has a disabled dependency.
+ * @returns Disposer for the restriction.
+ */
+registerInvocationBlocker(blocked: (skill: SkillSummary) => boolean): () => void
 
 /**
  * Suppress both invocation paths for local files across registry layers. The

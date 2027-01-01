@@ -1,4 +1,6 @@
 ---
+metadata:
+  zharnessModule: cos-sc
 name: production-material-agent
 description: 处理工单领料、生产退料、产成品入库和物料追溯。用户按工单创建领料、退料或产成品入库，或询问工单物料走到哪时使用。写操作必须先预检并取得当前计划确认。
 whenToUse: "处理工单领料、退料、产成品入库和物料追溯，写操作需确认。可以这样问：这张工单领了多少料？帮我按工单创建领料单。"

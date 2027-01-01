@@ -22,6 +22,9 @@ it('keeps POST method, origin and per-route JSON failure guards, including separ
       },
     },
     skills: {
+      registerInvocationBlocker: () => () => {},
+      registerSourceFilter: () => ({ refresh() {}, dispose() {} }),
+      observeLoads: () => () => {},
       registerDisabledFiles: () => () => {},
       list: () => Promise.resolve([]),
       get: () => Promise.resolve(undefined),

@@ -192,6 +192,9 @@ async function main() {
     const forwarded = rest.filter(arg => arg !== '--print')
     const version = nextDesktopPackVersion(productVersion(), takenVersions(), dateSegment())
     process.stdout.write(`zharness pack: ${version}\n`)
+    const { productDistribution } = await import('../packages/client/ui-capabilities/src/distribution.ts')
+    const distribution = productDistribution(join(root, 'brand'))
+    process.stdout.write('智界业务能力打包清单\n' + distribution.inventory + '\n')
     if (printOnly) {
       process.stdout.write('zharness pack: print only, packaging was not started\n')
       return
@@ -208,6 +211,8 @@ async function main() {
       }
       throw error
     }
+    distribution.verify(join(dirname(installer), 'win-unpacked', 'resources', 'brand'))
+    process.stdout.write('智界业务能力产物校验通过  ' + distribution.summary + '\n')
     rememberVersion(version)
     process.stdout.write(`zharness pack: finished\nversion: ${version}\nsha256:  ${sha256}\nfile:    ${installer}\n`)
     return

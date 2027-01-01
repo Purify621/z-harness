@@ -9,6 +9,7 @@ import { expect, it, vi } from 'vitest'
 import { strToU8, zipSync } from 'fflate'
 import { gzipSync } from 'node:zlib'
 import { tarEntry } from './tar-fixture.host.ts'
+import { mountSources } from '../../src/source-policy.ts'
 import { mountCapabilitiesRoutes, type CapabilitiesRoutesConfig } from '../../src/routes.ts'
 import { listMcpScoped, type McpListResult } from '../../src/mcp.ts'
 import type { ProductCatalog, ProductServer } from '../../src/product.ts'
@@ -46,7 +47,12 @@ function managementFixture() {
     id: 'product:reports', serverName: 'reports', url: 'https://example.invalid/mcp', transport: 'streamable-http',
     toolLoading: 'on-demand', module: { id: 'reports', name: 'Reports', version: '1', servers: ['reports'] }, skillCount: 1,
   }
-  const product: ProductCatalog = { roots: [], files: [], skills: new Map(), keys: new Map(), servers: [server] }
+  const product: ProductCatalog = {
+    roots: [], files: [], skills: new Map(), keys: new Map(),
+    modules: new Map([[server.module.id, server.module]]),
+    selections: [{ id: server.module.id, enabled: true }],
+    endpoints: new Map(), servers: [server],
+  }
   let disabled = false
   const listing = (): McpListResult => {
     const rows = listMcpScoped(profile, home)
@@ -72,6 +78,9 @@ function managementFixture() {
       return undefined
     },
     skills: {
+      registerInvocationBlocker: () => () => {},
+      registerSourceFilter: () => ({ refresh() {}, dispose() {} }),
+      observeLoads: () => () => {},
       registerDisabledFiles: () => () => {},
       list: async () => skills,
       get: async (name) => {
@@ -82,20 +91,23 @@ function managementFixture() {
       catalogDescription: () => 'preview',
     },
   }
+  const sources = mountSources(host.skills, home, home, home)
+  const remountProvider = vi.fn(async () => {})
   const config: CapabilitiesRoutesConfig = {
+    sources,
     profileDirPath: profile, dshHomePath: home,
-    remountProvider: async () => {},
+    remountProvider,
     product,
     servers: { list: listing, toggle, reconcile },
   }
   const dispose = mountCapabilitiesRoutes(host, config)
-  async function call(path: string, data?: unknown): Promise<{ status: number; body: unknown }> {
+  async function call(path: string, data?: unknown, origin = 'http://localhost:3080'): Promise<{ status: number; body: unknown }> {
     const socket = new Socket()
     Object.defineProperty(socket, 'remoteAddress', { value: '127.0.0.1' })
     const request = new IncomingMessage(socket)
     request.method = data === undefined ? 'GET' : 'POST'
     request.url = '/dsh-plugin-capabilities/' + path
-    request.headers = { origin: 'http://localhost:3080', host: 'localhost:3080' }
+    request.headers = { origin, host: 'localhost:3080' }
     if (data !== undefined) request.push(Buffer.from(JSON.stringify(data)))
     request.push(null)
     const response = new ServerResponse(request)
@@ -113,7 +125,15 @@ function managementFixture() {
   }
   return {
     home, workspace, profile, skills, product, server, call, probe, retry, toggle, reconcile,
-    close() { dispose(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.resetAllMocks(); rmSync(home, { recursive: true, force: true }) },
+    remountProvider,
+    close() {
+      dispose()
+      sources.dispose()
+      vi.unstubAllEnvs()
+      vi.unstubAllGlobals()
+      vi.resetAllMocks()
+      rmSync(home, { recursive: true, force: true })
+    },
   }
 }
 
@@ -257,6 +277,69 @@ it('lists and installs selected marketplace records and existing-agent imports w
     expect((applied.body as { results: unknown[] }).results).toContainEqual({ name: 'market-stdio', ok: false, error: 'already configured' })
     expect(await call('import/apply', {})).toMatchObject({ status: 200, body: { ok: true, applied: false, results: [] } })
     expect(await call('roots/remove', { id: rootId })).toMatchObject({ status: 200 })
+  } finally {
+    fixture.close()
+  }
+})
+
+
+it('validates source settings, fences cross-origin writes, persists the choice and remounts only after success', async () => {
+  const fixture = managementFixture()
+  const { call, home, remountProvider } = fixture
+  try {
+    const initial = await call('sources')
+    expect(initial.status).toBe(200)
+    expect(initial.body).toEqual({ sources: [
+      { id: 'builtin', value: true }, { id: 'personal', value: true }, { id: 'workspace', value: true },
+    ] })
+    expect(await call('sources', { id: 'personal', value: false }, 'https://untrusted.example')).toMatchObject({ status: 403 })
+    expect(await call('sources', { id: 'personal', value: ['wrong'] })).toMatchObject({ status: 400 })
+    expect(remountProvider).not.toHaveBeenCalled()
+    const updated = await call('sources', { id: 'personal', value: false })
+    expect(updated.status).toBe(200)
+    expect((updated.body as { sources: unknown[] }).sources).toContainEqual({ id: 'personal', value: false })
+    expect(remountProvider).toHaveBeenCalledOnce()
+    expect(await call('sources')).toEqual(updated)
+    expect(JSON.parse(readFileSync(join(home, 'dsh-plugin-capabilities', 'sources.json'), 'utf8'))).toEqual({ personal: false })
+  } finally {
+    fixture.close()
+  }
+})
+
+it('locks product and personal module skills when the dependent MCP is disabled, without changing files', async () => {
+  const fixture = managementFixture()
+  const { call, home, skills, product, server } = fixture
+  try {
+    const installed = join(home, 'product', 'reports')
+    const personal = join(home, 'skills', 'reports-personal')
+    mkdirSync(installed, { recursive: true })
+    mkdirSync(personal, { recursive: true })
+    const original = '---\nname: reports-personal\ndescription: Personal\nmetadata:\n  zharnessModule: reports\n---\nOriginal'
+    const file = join(personal, 'SKILL.md')
+    writeFileSync(file, original)
+    writeFileSync(join(installed, 'SKILL.md'), '---\nname: reports\ndescription: Reports\n---\nOriginal')
+    product.skills.set(installed, server.module)
+    const invoke = { modelInvocable: true, userInvocable: true }
+    skills.push({ name: 'reports', description: 'Reports', source: 'custom', provider: 'product', path: join(installed, 'SKILL.md'),
+      invocation: invoke, resourceBase: { kind: 'directory', path: installed } },
+    { name: 'reports-personal', description: 'Personal', source: 'user-dsh', provider: 'local', path: file,
+      metadata: { zharnessModule: 'reports' }, invocation: invoke, resourceBase: { kind: 'directory', path: personal } })
+    expect(await call('mcp/toggle', { id: server.id, scope: 'global', disabled: true })).toMatchObject({ status: 200 })
+    expect(await call('skills')).toMatchObject({ status: 200, body: { skills: [
+      { name: 'reports', copyable: false, policyEditable: false, product: { services: [{ state: 'disabled' }] } },
+      { name: 'reports-personal', source: 'user-dsh', editable: false, removable: false, policyEditable: false },
+    ] } })
+    expect(await call('skill/copy', { name: 'reports' })).toMatchObject({ status: 403 })
+    expect(await call('skill/policy', { names: ['reports-personal'], enabled: true })).toMatchObject({ status: 409 })
+    expect(await call('skill/save', { name: 'reports-personal', description: 'changed', content: 'changed' })).toMatchObject({ status: 403 })
+    expect(await call('skill/delete', { name: 'reports-personal' })).toMatchObject({ status: 404 })
+    expect(await call('open', { target: 'skill', name: 'reports-personal' })).toMatchObject({ status: 403 })
+    expect(readFileSync(file, 'utf8')).toBe(original)
+    expect(await call('mcp/toggle', { id: server.id, scope: 'global', disabled: false })).toMatchObject({ status: 200 })
+    expect(await call('skills')).toMatchObject({ status: 200, body: { skills: [
+      { name: 'reports', copyable: true, policyEditable: true },
+      { name: 'reports-personal', editable: true, removable: true, policyEditable: true },
+    ] } })
   } finally {
     fixture.close()
   }

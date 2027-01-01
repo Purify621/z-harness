@@ -15,6 +15,9 @@ function stubHost(over: Partial<HostLike> = {}): CapabilitiesHost {
   return {
     webServer: { register: () => () => undefined },
     skills: {
+      registerInvocationBlocker: () => () => {},
+      registerSourceFilter: () => ({ refresh() {}, dispose() {} }),
+      observeLoads: () => () => {},
       catalogDescription: () => '',
       registerDisabledFiles: () => () => undefined,
       list: () => Promise.resolve([]),

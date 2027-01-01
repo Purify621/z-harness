@@ -1,4 +1,6 @@
 ---
+metadata:
+  zharnessModule: cos-product
 name: cos-product-lifecycle
 description: 智变系统产品全生命周期只读查询与追溯技能。适用于按产品序列号、生产序号、工单号查询产品台账、生产、物料、质检、售后、CRM工单、召回影响和多维统计。
 whenToUse: "按序列号、生产序号或工单号追溯产品台账、生产、质检和售后。可以这样问：这个序列号现在走到哪一步？有没有售后或召回记录？"

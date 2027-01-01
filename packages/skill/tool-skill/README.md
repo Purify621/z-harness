@@ -9,7 +9,9 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Agents can discover and load skills during a session. For every Agent in the scope where the `skill` tool is registered, model-invocable skills or incomplete discovery produce a durable catalog before the first request. The tool loads full instructions; users can invoke user-invocable skills with `/name`. Entry, model-invocability, and completeness changes append a replacement catalog. Incomplete discovery publishes confirmed skills with a warning, including when none are confirmed. Configure `catalogDescriptionMaxLength` to cap descriptions.
+Source filters precede duplicate resolution for listings and named lookups. Observers receive summaries for successful model or explicit user loads; browsing Settings is not an invocation.
+
+Agents discover and load skills during a session. For each Agent with the `skill` tool in scope, model-invocable skills or incomplete discovery produce a durable catalog before its first request. The tool loads full instructions; users invoke user-invocable skills with `/name`. Entry, model-invocability, or completeness changes append a replacement catalog. Incomplete discovery warns and publishes confirmed skills, even if none. Configure `catalogDescriptionMaxLength` to cap descriptions.
 
 ## Table of Contents
 

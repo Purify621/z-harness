@@ -1,4 +1,6 @@
 ---
+metadata:
+  zharnessModule: cos-cost
 name: cos-cost-template-query
 description: 查询主材成本模板、模板明细、供应商、字段/SQL 条件配置和命中物料。用户询问当前激活模板、某会计分类怎么取数、某行圈了哪些物料、自定义 SQL 有哪些字段时使用。
 whenToUse: "查询主材成本模板、取数规则和命中物料。可以这样问：当前激活的成本模板是哪个？这行圈了哪些物料？"

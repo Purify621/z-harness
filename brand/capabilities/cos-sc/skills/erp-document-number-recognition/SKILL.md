@@ -1,4 +1,6 @@
 ---
+metadata:
+  zharnessModule: cos-sc
 name: erp-document-number-recognition
 description: 识别江变供应链和ERP单据编号中的组织前缀、ERP单据类型码、日期流水和可能的单据链路。用户提供JBGF、JBKJ或其他ERP单号，询问单号属于什么业务、采购单和入库单关系、资产采购、生产采购、采购入库、仓退、领料、调拨或单据编号含义时使用。
 whenToUse: "识别 ERP 单号的组织、类型和可能链路。可以这样问：这个 JBGF 单号是什么业务？采购单和入库单是什么关系？"

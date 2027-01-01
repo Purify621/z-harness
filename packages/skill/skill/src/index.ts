@@ -63,6 +63,10 @@ export interface SkillInvocationPolicy {
 
 /** Invocation-neutral skill metadata returned by `ctx.skills.list()`. */
 export interface SkillSummary {
+  /** Provider metadata used for dependency checks on both summaries and loads. */
+  readonly metadata?: Readonly<Record<string, unknown>>
+  /** Other candidates hidden by this name in a catalog snapshot. */
+  readonly shadowedCount?: number
   /** Absolute instruction file path when supplied by the provider; absent for virtual skills. */
   readonly path?: string
   /** Kebab-case identifier used to address the skill. */
@@ -89,16 +93,12 @@ export interface SkillCandidate extends SkillSummary {
   readonly rank: number
   /** Opaque provider-owned handle passed back to `provider.get()`. */
   readonly locator: unknown
-  /** Parsed optional metadata object from provider-specific skill frontmatter. */
-  readonly metadata?: Readonly<Record<string, unknown>>
 }
 
 /** Complete parsed skill definition, including the body loaded by `ctx.skills.get()`. */
 export interface SkillDefinition extends SkillSummary {
   /** Markdown instruction body after any provider-specific metadata removal. */
   readonly content: string
-  /** Parsed optional metadata object from frontmatter. */
-  readonly metadata?: Readonly<Record<string, unknown>>
 }
 
 /** Runtime skill contribution accepted by `ctx.skills.register()`. */
@@ -336,6 +336,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 interface IndexedCandidate {
+  shadowedCount?: number
   candidate: SkillCandidate
   provider: SkillProvider
   providerOrder: number
@@ -420,7 +421,65 @@ export class SkillRegistry extends Service {
     return first + separator + shorten(hint, space - first.length)
   }
 
+  private readonly filters = new Set<(skill: SkillSummary) => boolean>()
+  private readonly observers = new Set<(skill: SkillSummary) => void>()
+
+  /**
+   * Filter candidates before layer precedence and name resolution, including direct lookups.
+   * @param allows Synchronous discovery policy.
+   * @returns Cache invalidator for preference changes and registration disposer.
+   */
+  registerSourceFilter(allows: (skill: SkillSummary) => boolean): { refresh(): void; dispose(): void } {
+    this.filters.add(allows)
+    this.invalidateCache()
+    return {
+      refresh: () => { this.invalidateCache() },
+      dispose: () => { if (this.filters.delete(allows)) this.invalidateCache() },
+    }
+  }
+
+  /**
+   * Register a listener for successful model or explicit user skill invocations.
+   * @param observe Receives successful invocation loads without the instruction body.
+   * @returns Registration disposer.
+   */
+  observeLoads(observe: (skill: SkillSummary) => void): () => void {
+    this.observers.add(observe)
+    return () => { this.observers.delete(observe) }
+  }
+
+  /**
+   * Notify registered observers after a skill has been successfully loaded for an invocation.
+   * @param skill Definition accepted for model or explicit user invocation.
+   */
+  recordLoad(skill: SkillDefinition): void {
+    for (const observer of this.observers) {
+      try { observer(toSummary(skill)) }
+      catch (error) { this.ctx.logger.warn('Skill usage observer failed: ' + errorMessage(error)) }
+    }
+  }
+
+  private allowed(skill: SkillSummary): boolean {
+    for (const filter of this.filters) if (!filter(skill)) return false
+    return true
+  }
+
   private revision = 0
+  private readonly blockers = new Set<(skill: SkillSummary) => boolean>()
+
+  /**
+   * Apply transient dependency restrictions without changing file preferences.
+   * @param blocked Whether a local skill has a disabled dependency.
+   * @returns Disposer for the restriction.
+   */
+  registerInvocationBlocker(blocked: (skill: SkillSummary) => boolean): () => void {
+    this.blockers.add(blocked)
+    this.notifyChange()
+    return () => {
+      if (this.blockers.delete(blocked)) this.notifyChange()
+    }
+  }
+
   private readonly disabledFiles = new Set<ReadonlySet<string>>()
 
   /**
@@ -440,8 +499,8 @@ export class SkillRegistry extends Service {
   private effective<T extends SkillSummary>(skill: T): T {
     if (skill.path === undefined) return skill
     if (skill.resourceBase?.kind === 'directory' && skill.resourceBase.host !== undefined) return skill
-    for (const files of this.disabledFiles) {
-      if (!files.has(skill.path)) continue
+    const path = skill.path
+    if ([...this.blockers].some(block => block(skill)) || [...this.disabledFiles].some(files => files.has(path))) {
       return {
         ...skill,
         sourceInvocation: skill.invocation,
@@ -571,7 +630,10 @@ export class SkillRegistry extends Service {
     const collected = await this.collect(options)
     return {
       skills: [...collected.entries.values()]
-        .map(entry => this.effective(toSummary(entry.candidate)))
+        .map((entry) => {
+          const summary = this.effective(toSummary(entry.candidate))
+          return entry.shadowedCount ? { ...summary, shadowedCount: entry.shadowedCount } : summary
+        })
         .sort(compareSkillSummary),
       complete: collected.cacheable,
     }
@@ -603,7 +665,7 @@ export class SkillRegistry extends Service {
       this.invalidateEntry(match)
       return undefined
     }
-    return this.effective(definition)
+    return this.allowed(definition) ? this.effective(definition) : undefined
   }
 
   private async collect(options: SkillViewOptions): Promise<CollectResult> {
@@ -651,7 +713,11 @@ export class SkillRegistry extends Service {
     for (const layer of layers) {
       const collected = await this.collectLayer(layer, options)
       if (!collected.cacheable) cacheable = false
-      for (const entry of collected.entries) merged.set(entry.candidate.name, entry)
+      for (const entry of collected.entries) {
+        const previous = merged.get(entry.candidate.name)
+        if (previous) entry.shadowedCount = (entry.shadowedCount ?? 0) + (previous.shadowedCount ?? 0) + 1
+        merged.set(entry.candidate.name, entry)
+      }
     }
     return { entries: merged, cacheable }
   }
@@ -659,15 +725,18 @@ export class SkillRegistry extends Service {
   private async collectLayer(layer: SkillLayer, options: SkillLookupOptions): Promise<LayerCollectResult> {
     const collected = await this.listLayerCandidates(layer, options)
     collected.entries.sort(compareIndexedCandidates)
-    const seen = new Set<string>()
+    const seen = new Map<string, IndexedCandidate>()
     const result: IndexedCandidate[] = []
     for (const entry of collected.entries) {
       const skill = entry.candidate
-      if (seen.has(skill.name)) {
+      if (!this.allowed(skill)) continue
+      const winner = seen.get(skill.name)
+      if (winner) {
+        winner.shadowedCount = (winner.shadowedCount ?? 0) + 1
         this.ctx.logger.warn(`skill "${skill.name}" from ${skill.source} ignored because a higher-priority skill already exists`)
         continue
       }
-      seen.add(skill.name)
+      seen.set(skill.name, entry)
       result.push(entry)
     }
     return { entries: result, cacheable: collected.cacheable }
@@ -863,6 +932,7 @@ function toSummary(skill: SkillDefinition | SkillCandidate): SkillSummary {
   return {
     name,
     ...skill.path === undefined ? {} : { path: skill.path },
+    ...skill.metadata === undefined ? {} : { metadata: skill.metadata },
     description,
     ...whenToUse !== undefined ? { whenToUse } : {},
     invocation,

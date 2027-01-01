@@ -90,16 +90,47 @@ describe('SkillRegistry registry', () => {
     }
   })
 
+  it('filters sources before resolving duplicate names in cached lists and loads', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    const dispose = registerProvider(ctx, new MemoryProvider([
+      memorySkill('report', 'personal', 400), memorySkill('report', 'installed', 300),
+    ]))
+    expect((await ctx.skills.get('report'))?.description).toBe('installed')
+    let permitted = 'personal'
+    const filter = ctx.skills.registerSourceFilter(skill => skill.description === permitted)
+    expect((await ctx.skills.list()).map(skill => skill.description)).toEqual(['personal'])
+    const skill = await ctx.skills.get('report')
+    expect(skill?.description).toBe('personal')
+    const observe = vi.fn()
+    const stop = ctx.skills.observeLoads(observe)
+    if (skill) ctx.skills.recordLoad(skill)
+    expect(observe).toHaveBeenCalledOnce()
+    expect(observe.mock.calls[0]?.[0]).not.toHaveProperty('content')
+    stop()
+    permitted = 'none'
+    filter.refresh()
+    expect(await ctx.skills.list()).toEqual([])
+    expect(await ctx.skills.get('report')).toBeUndefined()
+    filter.dispose()
+    expect((await ctx.skills.get('report'))?.description).toBe('installed')
+    dispose()
+  })
+
   it('suppresses local files for both catalogs and restores user-only permissions', async () => {
     const ctx = new Context()
     await ctx.plugin(SkillRegistry)
     const invocation = { modelInvocable: false, userInvocable: true }
-    const skill = { ...memorySkill('report', 'Report', 1), path: '/reports/SKILL.md', invocation }
+    const skill = { ...memorySkill('report', 'Report', 1), path: '/reports/SKILL.md', invocation, metadata: { module: 'reports' } }
     const dispose = registerProvider(ctx, new MemoryProvider([skill]))
     expect((await ctx.skills.list())[0]?.invocation).toEqual(invocation)
     const restoreOther = ctx.skills.registerDisabledFiles(new Set(['/unrelated/SKILL.md']))
     expect((await ctx.skills.list())[0]?.invocation).toEqual(invocation)
+    const unblock = ctx.skills.registerInvocationBlocker(row => row.metadata?.module === 'reports')
+    expect((await ctx.skills.list())[0]?.invocation).toEqual({ modelInvocable: false, userInvocable: false })
+    expect((await ctx.skills.get('report'))?.invocation).toEqual({ modelInvocable: false, userInvocable: false })
     const restore = ctx.skills.registerDisabledFiles(new Set([skill.path]))
+    unblock()
     const off = { modelInvocable: false, userInvocable: false }
     expect((await ctx.skills.list())[0]?.invocation).toEqual(off)
     expect((await ctx.skills.get('report'))?.invocation).toEqual(off)

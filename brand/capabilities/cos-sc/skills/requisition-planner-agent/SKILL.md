@@ -1,4 +1,6 @@
 ---
+metadata:
+  zharnessModule: cos-sc
 name: requisition-planner-agent
 description: 处理请购、图纸确认、超长期任务和转采购池。用户询问请购待办、确认图纸、审核超长期任务或把请购转到采购池时使用。写操作必须先预检并取得当前计划确认。
 whenToUse: "处理请购待办、图纸确认和转采购池，写操作需确认。可以这样问：我有哪些请购待办？把这张请购转到采购池。"

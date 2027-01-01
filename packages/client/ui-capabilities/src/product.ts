@@ -28,16 +28,28 @@ export interface ProductServer {
 }
 
 export interface ProductCatalog {
+  modules: Map<string, ProductSkillMeta>
   roots: string[]
   skills: Map<string, ProductSkillMeta>
   keys: Map<string, string>
   servers: ProductServer[]
   files: string[]
+  selections: { id: string; enabled: boolean }[]
+  endpoints: Map<string, string>
 }
 
 function object(input: unknown, field: string): Record<string, unknown> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HarnessError('Expected object for ' + field, 'INVALID_PRODUCT_FIELD')
   return input as Record<string, unknown>
+}
+
+function fieldsOf(value: Record<string, unknown>, file: string, allowed: string[]): void {
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) {
+      const hint = key === 'enabled' ? ' Use capabilities.json packages[].enabled.' : ''
+      throw new HarnessError(file + ': unknown field ' + key + '.' + hint, 'INVALID_PRODUCT_FIELD')
+    }
+  }
 }
 
 function label(input: unknown, field: string): string {
@@ -56,8 +68,9 @@ function read(path: string) {
  */
 export function loadProduct(brand: string): ProductCatalog {
   const root = realpathSync.native(join(brand, 'capabilities'))
-  const catalog: ProductCatalog = { roots: [], skills: new Map(), keys: new Map(), servers: [], files: ['capabilities.json'] }
+  const catalog: ProductCatalog = { modules: new Map(), roots: [], skills: new Map(), keys: new Map(), servers: [], files: ['capabilities.json'], selections: [], endpoints: new Map() }
   const index = read(join(root, 'capabilities.json'))
+  fieldsOf(index, 'capabilities.json', ['version', 'packages'])
   if (index.version !== 1 || !Array.isArray(index.packages)) throw new HarnessError('Invalid capabilities.json', 'INVALID_CAPABILITY_INDEX')
   const ids = new Set<string>()
   const names = new Set<string>()
@@ -66,7 +79,10 @@ export function loadProduct(brand: string): ProductCatalog {
   for (const entry of index.packages) {
     const selection = object(entry, 'package')
     const id = label(selection.id, 'package id')
-    if (!grammar.test(id) || ids.has(id) || typeof selection.enabled !== 'boolean') throw new HarnessError('Invalid or duplicate module ' + id, 'INVALID_PRODUCT_MODULE')
+    fieldsOf(selection, 'capabilities.json package ' + id, ['id', 'enabled'])
+    if (!grammar.test(id) || ids.has(id)) throw new HarnessError('Invalid or duplicate module ' + id, 'INVALID_PRODUCT_MODULE')
+    if (typeof selection.enabled !== 'boolean') throw new HarnessError('capabilities.json: ' + id + '.enabled must be a boolean', 'INVALID_PRODUCT_MODULE')
+    catalog.selections.push({ id, enabled: selection.enabled })
     ids.add(id)
     if (!selection.enabled) continue
     const dir = join(root, id)
@@ -74,13 +90,16 @@ export function loadProduct(brand: string): ProductCatalog {
     const manifestPath = join(dir, 'manifest.json')
     if (!lstatSync(manifestPath).isFile()) throw new HarnessError('Invalid manifest ' + id, 'INVALID_MANIFEST')
     const manifest = read(manifestPath)
-    const servers = manifest.mcp ?? []
+    fieldsOf(manifest, manifestPath, ['id', 'name', 'version', 'mcp', 'skills'])
+    const servers = manifest.mcp === undefined ? [] : manifest.mcp
     if (manifest.id !== id || !Array.isArray(servers) || (!servers.length && !manifest.skills)) throw new HarnessError('Invalid manifest for ' + id, 'INVALID_MANIFEST')
     const info: ProductModule = { id, name: label(manifest.name, id + ' name'), version: label(manifest.version, id + ' version'), servers: [] }
+    catalog.modules.set(id, info)
     catalog.files.push(id + '/manifest.json')
     let skillCount = 0
     if (manifest.skills !== undefined) {
       const settings = object(manifest.skills, id + ' skills')
+      fieldsOf(settings, manifestPath + ' skills', ['directory', 'autoDiscover'])
       if (settings.directory !== './skills' || settings.autoDiscover !== true) throw new HarnessError('Invalid skills settings for ' + id, 'INVALID_SKILL_SETTINGS')
       const skills = join(dir, 'skills')
       if (!lstatSync(skills).isDirectory()) throw new HarnessError('Invalid skills directory ' + id, 'INVALID_SKILL_DIRECTORY')
@@ -94,6 +113,7 @@ export function loadProduct(brand: string): ProductCatalog {
         if (!lstatSync(path).isFile()) throw new HarnessError('Invalid skill file ' + path, 'INVALID_SKILL_FILE')
         const header = /^---\r?\n([\s\S]+?)\r?\n---(?:\r?\n|$)/.exec(readFileSync(path, 'utf8'))
         const fields = object(parse(header?.[1] ?? ''), path)
+        if (servers.length && object(fields.metadata, path).zharnessModule !== id) throw new HarnessError('Invalid skill module ' + path, 'INVALID_PRODUCT_SKILL_MODULE')
         if (fields.name !== name) throw new HarnessError('Invalid skill ' + path, 'INVALID_SKILL_FRONTMATTER')
         label(fields.description, path + ' description')
         const agent = join(folder, 'agents', 'openai.yaml')
@@ -121,10 +141,13 @@ export function loadProduct(brand: string): ProductCatalog {
     }
     for (const raw of servers) {
       const server = object(raw, id + ' MCP')
+      fieldsOf(server, manifestPath + ' mcp', ['serverName', 'transport', 'endpoint', 'headers', 'expandTemplates', 'toolLoading'])
       const serverName = label(server.serverName, id + ' serverName')
       const endpoint = label(server.endpoint, serverName + ' endpoint')
       endpoints ??= object(read(join(brand, 'services.json')).mcpEndpoints, 'mcpEndpoints')
-      const url = new URL(label(endpoints[endpoint], endpoint))
+      const address = label(endpoints[endpoint], endpoint)
+      const url = new URL(address)
+      catalog.endpoints.set(endpoint, address)
       const headers = object(server.headers, serverName + ' headers')
       if (!/^[A-Za-z0-9_-]{1,32}$/.test(serverName) || catalog.servers.some(row => row.serverName === serverName)
         || server.transport !== 'streamable-http' || server.expandTemplates !== true

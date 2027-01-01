@@ -1,10 +1,12 @@
 /** HTTP routes bridging the Settings UI to the capabilities manager. */
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { moduleFor } from './module-policy.ts'
+import type { mountSources } from './source-policy.ts'
 import type { ProductCatalog } from './product.ts'
 import type { productServers } from './product-servers.ts'
 import { mountPolicy } from './policy.ts'
-import { mkdirSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { agentSourceOf, scanAllMcp } from './agents.ts'
@@ -67,7 +69,7 @@ function productServices(
   servers: string[],
 ): Array<{ serverName: string; state: string; lastError?: string }> {
   return servers.map((serverName) => {
-    const row = listing.servers.find(item => item.serverName === serverName && !item.shadowed)
+    const row = listing.servers.find(item => item.serverName === serverName && item.product)
       ?? listing.servers.find(item => item.serverName === serverName)
     if (!row) return { serverName, state: 'unavailable' }
     if (row.disabled) return { serverName, state: 'disabled' }
@@ -102,17 +104,20 @@ function toSkillRow(
   listing?: ReturnType<typeof listMcpScoped>,
 ): SkillRow {
   const dir = skill.resourceBase?.kind === 'directory' ? skill.resourceBase.path : undefined
-  const product = dir && skill.source === 'custom' ? productSkill(catalog, dir) : undefined
+  const installed = dir && skill.source === 'custom' ? productSkill(catalog, dir) : undefined
+  const product = installed ?? (catalog && moduleFor(catalog, skill))
   const packaged = skill.source === 'custom' && dir !== undefined && dirname(dir) === packagedSkillsDir()
-  const builtin = Boolean(product) || packaged
+  const builtin = Boolean(installed) || packaged
   const agent = !product && !packaged && skill.source === 'custom' ? agentSourceOf(dir, homedir()) : undefined
   let source = skill.source
-  if (product) source = 'product'
+  if (installed) source = 'product'
   else if (packaged) source = 'bundled'
   const productRows = product?.servers.map(serverName => ({ serverName, state: 'unavailable' })) ?? []
   const services = product && host && listing ? productServices(host, listing, product.servers) : productRows
+  const locked = services.some(item => item.state === 'disabled' || item.state === 'shadowed')
+  const { metadata: _providerMetadata, ...summary } = skill
   return {
-    ...skill,
+    ...summary,
     ...(product ? {
       product: {
         ...product,
@@ -120,11 +125,11 @@ function toSkillRow(
       },
     } : {}),
     source,
-    editable: !builtin && skillWritable(skill, dir, dshHome),
-    removable: skill.source === 'user-dsh',
-    copyable: builtin && dir !== undefined,
-    ...(!builtin && dir !== undefined ? { dir } : {}),
-    policyEditable: skill.path !== undefined
+    editable: !locked && !builtin && skillWritable(skill, dir, dshHome),
+    removable: !locked && skill.source === 'user-dsh',
+    copyable: !locked && builtin && dir !== undefined,
+    ...(!locked && !builtin && dir !== undefined ? { dir } : {}),
+    policyEditable: !locked && skill.path !== undefined
       && (skill.sourceInvocation !== undefined || skill.invocation.modelInvocable || skill.invocation.userInvocable),
     ...(agent !== undefined ? { agent: agent.key, agentLabel: agent.label } : {}),
   }
@@ -148,6 +153,7 @@ function toRootView(entry: SkillRootEntry): SkillRootEntry & { live: boolean } {
 }
 
 export interface CapabilitiesRoutesConfig {
+  sources?: ReturnType<typeof mountSources> | undefined
   product?: ProductCatalog | undefined
   servers?: ReturnType<typeof productServers> | undefined
   profileDirPath: string
@@ -214,6 +220,37 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
     },
   })
   const disposers = [() => { policy.dispose() },
+    host.webServer.register({
+      kind: 'exact',
+      path: '/dsh-plugin-capabilities/sources',
+      handler: async (request, response) => {
+        const sources = config.sources
+        if (!sources) {
+          sendJson(response, 404, { error: 'Sources unavailable' })
+          return
+        }
+        if (request.method !== 'GET' && request.method !== 'POST') {
+          response.writeHead(405, { allow: 'GET, POST' })
+          response.end()
+          return
+        }
+        if (!allowRequest(request, response, request.method)) return
+        try {
+          if (request.method === 'POST') {
+            const body = await readJsonBody(request)
+            if (typeof body !== 'object' || body === null || !('id' in body) || typeof body.id !== 'string'
+              || !('value' in body) || !sources.save(body.id, body.value)) {
+              sendJson(response, 400, { error: 'Invalid or locked skill source' })
+              return
+            }
+            await config.remountProvider()
+          }
+          sendJson(response, 200, { sources: sources.list() })
+        } catch (error) {
+          sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
+        }
+      },
+    }),
     register('/dsh-plugin-capabilities/workspaces', 'GET', (_request, response) => {
       sendJson(response, 200, listWorkspaces(host))
     }),
@@ -228,7 +265,9 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
       try {
         const skills = await host.skills.list(cwd === undefined ? {} : { cwd })
         const listing = listingForSettings()
-        sendJson(response, 200, { skills: skills.map(skill => toSkillRow(skill, process.env.DSH_HOME, config.product, host, listing)) })
+        sendJson(response, 200, { skills: skills.map(skill => ({
+          ...toSkillRow(skill, config.dshHomePath, config.product, host, listing), usage: config.sources?.stats(skill),
+        })) })
       } catch (error) {
         sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
       }
@@ -286,15 +325,19 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
       const existing = (await host.skills.list(cwd === undefined ? {} : { cwd })).find(skill => skill.name === input.name)
       if (existing !== undefined) {
         const dir = existing.resourceBase?.kind === 'directory' ? existing.resourceBase.path : undefined
-        if (!toSkillRow(existing, process.env.DSH_HOME, config.product, host).editable) {
+        if (!toSkillRow(existing, config.dshHomePath, config.product, host, listingForSettings()).editable) {
           sendJson(response, 403, { error: `skills from source '${existing.source}' are read-only` })
           return
         }
         updateSkillFile(join(dir as string, 'SKILL.md'), input)
       } else if (cwd !== undefined) {
         sendJson(response, 422, { error: 'new skills can only be created in the user root (use import for workspaces)' })
+        return
+      } else if (existsSync(join(userSkillsDir(config.dshHomePath), input.name, 'SKILL.md'))) {
+        sendJson(response, 409, { error: 'Skill already exists outside the active catalog' })
+        return
       } else {
-        writeSkill(input)
+        writeSkill(input, config.dshHomePath)
       }
       sendJson(response, 200, { ok: true, name: input.name })
     }, 500),
@@ -302,7 +345,12 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
     register('/dsh-plugin-capabilities/skill/delete', 'POST', async (request, response) => {
       const body = (await readJsonBody(request)) as { name?: unknown }
       const name = typeof body.name === 'string' ? body.name : ''
-      const removed = deleteSkill(name)
+      const personal = (await host.skills.list()).find(skill => skill.name === name && skill.source === 'user-dsh')
+      if (!personal || !toSkillRow(personal, config.dshHomePath, config.product, host, listingForSettings()).removable) {
+        sendJson(response, 404, { error: 'skill not found' })
+        return
+      }
+      const removed = deleteSkill(name, config.dshHomePath)
       sendJson(response, removed ? 200 : 404, removed ? { ok: true, name } : { error: 'skill not found' })
     }, 500),
 
@@ -322,7 +370,7 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
         sendJson(response, 404, { error: 'skill not found' })
         return
       }
-      const row = toSkillRow(listed, process.env.DSH_HOME, config.product, host)
+      const row = toSkillRow(listed, config.dshHomePath, config.product, host, listingForSettings())
       const dir = listed.resourceBase?.kind === 'directory' ? listed.resourceBase.path : undefined
       if (!row.copyable || dir === undefined) {
         sendJson(response, 403, { error: 'only built-in skills can be copied' })
@@ -354,9 +402,10 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
       const rows = await host.skills.list(cwd === undefined ? {} : { cwd })
       const catalog = new Map(rows.map(row => [row.name, row]))
       const paths: string[] = []
+      const listing = listingForSettings()
       for (const name of names) {
         const row = catalog.get(name)
-        if (row?.path === undefined || !toSkillRow(row, process.env.DSH_HOME, config.product, host).policyEditable) {
+        if (row?.path === undefined || !toSkillRow(row, config.dshHomePath, config.product, host, listing).policyEditable) {
           sendJson(response, 409, { error: `Skill unavailable: ${name}` })
           return
         }
@@ -398,7 +447,7 @@ export function mountCapabilitiesRoutes(host: CapabilitiesHost, config: Capabili
           return
         }
         const listed = (await host.skills.list(cwd === undefined ? {} : { cwd })).find(skill => skill.name === body.name)
-        if (listed && !toSkillRow(listed, process.env.DSH_HOME, config.product, host).dir) {
+        if (listed && !toSkillRow(listed, config.dshHomePath, config.product, host, listingForSettings()).dir) {
           sendJson(response, 403, { error: 'built-in skills cannot be opened as folders' })
           return
         }

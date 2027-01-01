@@ -3,15 +3,15 @@
   "packages": [
     {
       "id": "cos-cost",
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "cos-sc",
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "cos-product",
-      "enabled": true
+      "enabled": false
     }
   ]
 }

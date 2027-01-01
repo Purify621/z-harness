@@ -1,4 +1,6 @@
 ---
+metadata:
+  zharnessModule: cos-sc
 name: inventory-counter-agent
 description: 处理盘点计划、初盘复盘和差异确认。用户要求创建盘点、录入盘点数量或确认盘盈盘亏时使用。写操作必须先预检并取得当前计划确认。
 whenToUse: "处理盘点计划、初盘复盘和差异确认，写操作需确认。可以这样问：帮我看这张盘点单的差异。确认这批盘盈盘亏。"

@@ -1,4 +1,6 @@
 ---
+metadata:
+  zharnessModule: cos-sc
 name: sales-fulfillment-agent
 description: 处理销售出库、销售退货、销售换货和已签收出货查询。用户要求创建或推进销售出退货单据，或查询签收结果时使用。写操作必须先预检并取得当前计划确认。
 whenToUse: "处理销售出库、退货、换货和签收查询，写操作需确认。可以这样问：这张销售出库单签收了吗？创建一张销售退货单。"

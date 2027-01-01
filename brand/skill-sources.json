@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "builtin": { "enabled": true },
+  "personal": { "enabled": true },
+  "workspace": { "enabled": true },
+  "external": { "defaultEnabled": false, "allowUserOverride": true }
+}

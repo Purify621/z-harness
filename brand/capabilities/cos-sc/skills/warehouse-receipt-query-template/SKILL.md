@@ -1,4 +1,6 @@
 ---
+metadata:
+  zharnessModule: cos-sc
 name: warehouse-receipt-query-template
 description: 查询采购入库单列表、精确入库单和物料明细，受控打开当前页面的入库单只读详情或固定报表预览，并解释RK单号、ERP单号、到货单、采购单及ERP状态。用户按创建人、供应商、库区或状态查询入库单，询问最近未过账或已过账单据，提供RK、ERP、DH、采购单号查询明细，要求打开同一入库单详情，或预览进货单、采购入库单报表时使用。
 whenToUse: "查询采购入库单列表、明细和 ERP 状态。可以这样问：最近有哪些未过账入库单？这个 RK 单号对应哪张采购单？"

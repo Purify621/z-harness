@@ -1,4 +1,6 @@
 ---
+metadata:
+  zharnessModule: cos-sc
 name: inquiry-pricer-agent
 description: 处理询价、报价、比价、核价和价格库查询。用户询问询价进度、截止报价、转核价、写入价格库或查询当前生效价时使用。写操作必须先预检并取得当前计划确认。
 whenToUse: "查询询价进度、比价核价和价格库，写操作需确认。可以这样问：这张询价单现在谁还没报价？当前生效价是多少？"

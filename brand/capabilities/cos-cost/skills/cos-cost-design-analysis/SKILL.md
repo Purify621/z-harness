@@ -1,4 +1,6 @@
 ---
+metadata:
+  zharnessModule: cos-cost
 name: cos-cost-design-analysis
 description: 按图号或设计成本单核对 BOM 匹配、节点重量差额和数量归属。用户询问设计成本为什么对不上、哪些采购件没匹配、某节点重量差多少、人工数量和 BOM 数量差异时使用。
 whenToUse: "核对设计成本的 BOM 匹配、重量差额和数量归属。可以这样问：这个图号设计成本为什么对不上？哪些采购件没匹配？"

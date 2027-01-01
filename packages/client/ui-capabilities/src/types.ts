@@ -13,6 +13,8 @@ export interface WebServerService {
 
 /** One skill as the host registry reports it (SkillSummary subset). */
 export interface HostSkill {
+  readonly metadata?: Readonly<Record<string, unknown>>
+  readonly shadowedCount?: number
   readonly path?: string
   readonly name: string
   readonly description: string
@@ -22,7 +24,7 @@ export interface HostSkill {
   readonly source: string
   readonly provider: string
   /** Provider-specific base (directory skills carry their folder here). */
-  readonly resourceBase?: { kind: 'directory'; path: string } | { kind: 'url'; url: string } | { kind: 'opaque'; description: string }
+  readonly resourceBase?: { kind: 'directory'; path: string; host?: string } | { kind: 'url'; url: string } | { kind: 'opaque'; description: string }
 }
 
 /** Loaded skill definition subset the routes consume. */
@@ -37,6 +39,9 @@ export interface HostSkillDefinition {
 
 /** The skills service subset this plugin consumes (structural). */
 export interface SkillsService {
+  registerInvocationBlocker(blocked: (skill: HostSkill) => boolean): () => void
+  registerSourceFilter(allows: (skill: HostSkill) => boolean): { refresh(): void; dispose(): void }
+  observeLoads(observe: (skill: HostSkill) => void): () => void
   catalogDescription(skill: HostSkillDefinition): string
   registerDisabledFiles(files: ReadonlySet<string>): () => void
   list(options?: { cwd?: string }): Promise<HostSkill[]>

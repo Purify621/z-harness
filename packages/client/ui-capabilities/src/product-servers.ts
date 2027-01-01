@@ -21,9 +21,11 @@ export const PRODUCT_MCP_RECOVERY_MS = 30_000
  * @param catalog Validated product resources.
  * @param profile Active profile path.
  * @param home Configuration home.
+ * @param update Publish disabled and shadowed dependencies before connection changes.
  * @returns Listing and serialized per-server preference changes.
  */
-export function productServers(ctx: Context, catalog: ProductCatalog, profile: string, home: string) {
+export function productServers(ctx: Context, catalog: ProductCatalog, profile: string, home: string,
+  update: (listing: McpListResult) => void) {
   const disabled = preferences(home, 'disabled-product-mcp.json')
   const live = new Map<string, { dispose(): Promise<void> }>()
   const plugin = { name: mcpName, apply: applyMcpClient, Config: mcpConfig, inject: [...mcpInject, 'credentials'] }
@@ -49,6 +51,7 @@ export function productServers(ctx: Context, catalog: ProductCatalog, profile: s
   let queue = Promise.resolve()
   let closed = false
   function reconcile() {
+    update(list())
     const next = queue.then(async () => {
       for (const row of list().servers) {
         if (closed || !row.product) continue

@@ -3,9 +3,11 @@
  * skill repositories (local paths and GitHub checkouts) feeding the catalog.
  * Pure presentation-layer — data arrives through props. */
 
+import { zipSync } from 'fflate/browser'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChangeEvent, ReactElement } from 'react'
 import { Button, Menu, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { SkillSources, type SourceOption } from './SkillSources.tsx'
 import { Choice } from './Choice.tsx'
 import { FeedbackToast, useFeedback } from './FeedbackToast.tsx'
 import { IconRefresh, IconSkill } from './icons.ts'
@@ -51,6 +53,8 @@ export interface SkillRowView {
   /** Set for cataloged foreign-agent skills (drives the source label). */
   agent?: string
   agentLabel?: string
+  usage?: { count: number; last: number }
+  shadowedCount?: number
   product?: {
     id: string
     name: string
@@ -68,6 +72,10 @@ export interface WorkspaceScope {
 }
 
 export interface SkillsInjected {
+  pickFolder?: (() => Promise<string | null>) | undefined
+  pathFor?: ((file: File) => string) | undefined
+  sources?(): Promise<{ sources: SourceOption[] }>
+  saveSource?(id: string, value: SourceOption['value']): Promise<{ sources: SourceOption[] }>
   list(options?: WorkspaceScope): Promise<{ skills: SkillRowView[] }>
   get(name: string, options?: WorkspaceScope): Promise<{ content: string; preview: string }>
   save(input: {
@@ -136,9 +144,7 @@ interface AddRootState {
 interface ImportState {
   kind: 'zip' | 'folder' | 'file'
   path: string
-  zipName: string | null
-  zipData: string | null
-  zipBytes: number
+  files: File[]
   dest: 'user' | 'workspace'
   destId: string
   conflict: 'skip' | 'overwrite'
@@ -148,7 +154,7 @@ interface ImportState {
 const ZIP_MAX_BYTES = 32 * 1024 * 1024
 
 /** Read a picked File as the base64 payload the import route expects. */
-function readZipBase64(file: File): Promise<string> {
+function readZipBase64(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => {
@@ -163,6 +169,27 @@ function readZipBase64(file: File): Promise<string> {
     reader.onerror = () => { reject(new CapabilitiesClientError('file read failed', 'CAPABILITIES_FILE_READ_FAILED')) }
     reader.readAsDataURL(file)
   })
+}
+
+/** Browser uploads use the existing ZIP staging and validation route. */
+async function importSource(state: ImportState, t: Translate): Promise<ImportRequest['source']> {
+  if (state.kind !== 'zip' && !state.files.length) return { kind: state.kind, path: state.path.trim() }
+  let archive: Blob
+  if (state.kind === 'zip') {
+    const file = state.files.at(0)
+    if (!file) throw new CapabilitiesClientError(t('importPickZip'), 'CAPABILITIES_IMPORT_PICK_ZIP')
+    archive = file
+  } else {
+    const files: Array<readonly [string, Uint8Array]> = []
+    for (const file of state.files) {
+      const key = state.kind === 'folder' ? file.webkitRelativePath : file.name
+      files.push([key, new Uint8Array(await file.arrayBuffer())])
+    }
+    const entries = Object.fromEntries(files)
+    archive = new Blob([new Uint8Array(zipSync(entries, { level: 0 }))])
+  }
+  if (archive.size > ZIP_MAX_BYTES) throw new CapabilitiesClientError(t('zipTooLarge'), 'CAPABILITIES_IMPORT_ZIP_TOO_LARGE')
+  return { kind: 'zip', data: await readZipBase64(archive) }
 }
 
 const kindLabel = {
@@ -183,9 +210,9 @@ function serviceWarning(state: string): string {
 function linkedServiceState(skill: SkillRowView): string | undefined {
   const services = skill.product?.services
   if (!services?.length) return undefined
+  if (services.some(item => item.state === 'disabled' || item.state === 'shadowed')) return 'disabled'
   if (services.some(item => item.state === 'failed' || item.state === 'unavailable')) return 'failed'
   if (services.some(item => item.state === 'waiting-credentials' || item.state === 'waiting-authorization')) return 'waiting'
-  if (services.some(item => item.state === 'disabled' || item.state === 'shadowed')) return 'disabled'
   if (services.some(item => item.state === 'reconnecting')) return 'reconnecting'
   if (services.some(item => item.state === 'connecting')) return 'connecting'
   return undefined
@@ -198,17 +225,20 @@ function SkillCard(props: {
   sourceLabel: string
   selected: boolean
   selecting: boolean
+  groupedWarning: boolean
   select: (skill: SkillRowView) => void
   onOpen: (skill: SkillRowView, edit?: boolean) => void
   onDelete: (name: string) => void
   onToggle: (skill: SkillRowView) => void
   onOpenFolder: (skill: SkillRowView) => void
   onCopy: (skill: SkillRowView) => void
-  onOpenMcp?: () => void
+  onOpenMcp?: (name: string) => void
 }): ReactElement {
   const { skill, t, busy, sourceLabel, onOpen, onDelete, onToggle, onOpenFolder, onCopy } = props
   const tag = policyTag(skill)
   const service = linkedServiceState(skill)
+  const target = skill.product?.services?.find(item => item.state === 'disabled' || item.state === 'shadowed')
+    ?? skill.product?.services?.find(item => item.state !== 'connected')
   const [menu, setMenu] = useState(false)
   const closeMenu = useCallback((): void => { setMenu(false) }, [])
   const toggleMenu = useCallback((): void => { setMenu(open => !open) }, [])
@@ -226,7 +256,7 @@ function SkillCard(props: {
     ...(skill.removable ? [{ id: 'delete', label: t('delete'), danger: true }] : []),
   ]
   return (
-    <li className="dpc-card dpc-skill">
+    <li className="dpc-card dpc-skill" data-locked={service === 'disabled' || undefined}>
       <button type="button" className="dpc-hit" disabled={busy || (props.selecting && !skill.policyEditable)}
         onClick={() => { if (props.selecting) props.select(skill); else onOpen(skill) }}>
         <span className="dpc-cardTop">
@@ -235,10 +265,10 @@ function SkillCard(props: {
           {skill.product?.kind && <span className="dpc-tag">{t(kindLabel[skill.product.kind])}</span>}
         </span>
         <span className="dpc-cardDesc" title={skill.description}>{skill.description}</span>
-        {service && skillEnabled(skill) && <span className="dpc-formError">{t(serviceWarning(service))}</span>}
+        {!props.groupedWarning && service && (service === 'disabled' || skillEnabled(skill)) && <span className="dpc-formError">{t(serviceWarning(service))}</span>}
       </button>
       <div className="dpc-cardRow">
-        {service && skillEnabled(skill) && props.onOpenMcp && <button type="button" className="dpc-link" onClick={props.onOpenMcp}>{t('viewServer')}</button>}
+        {!props.groupedWarning && target && service && props.onOpenMcp && <button type="button" className="dpc-link" onClick={() => props.onOpenMcp?.(target.serverName)}>{t('viewServer')}</button>}
         {tag.key && <span className="dpc-tag" data-kind={tag.off ? 'off' : undefined}>{t(tag.key)}</span>}
         {props.selecting ? (
           <input type="checkbox" aria-label={skill.name} checked={props.selected} disabled={busy || !skill.policyEditable} onChange={() => { props.select(skill) }} />
@@ -289,8 +319,19 @@ function RootRow(props: {
   )
 }
 
-export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpenMcp?: () => void }): ReactElement {
+export function SkillsTab(props: {
+  t: Translate
+  injected: SkillsInjected
+  active?: boolean
+  moduleTarget?: { id: string } | undefined
+  onOpenMcp?: (name: string) => void
+}): ReactElement {
   const { t, injected } = props
+  const [sourcePage, setSourcePage] = useState<SourceOption[] | 'loading' | null>(null)
+  const catalog = useRef<HTMLDivElement>(null)
+  const returnToSourcesButton = useRef(false)
+  const managing = Array.isArray(sourcePage)
+  const opening = sourcePage === 'loading'
   const [skills, setSkills] = useState<SkillRowView[] | null>(null)
   const [editor, setEditor] = useState<EditorState | null>(null)
   /** Content pane of the editor modal: rendered Markdown vs the raw editor. */
@@ -309,6 +350,42 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
   const [query, setQuery] = useState('')
   const [sourceFilter, setSourceFilter] = useState<string>('all')
   const [moduleFilter, setModuleFilter] = useState<string>('all')
+  useEffect(() => {
+    if (!props.moduleTarget) return
+    setEditor(current => current?.mode === 'view' ? null : current)
+    setSourcePage(null)
+    setSourceFilter('product')
+    setModuleFilter(props.moduleTarget.id)
+    setQuery('')
+    setStatus('all')
+    setSelected(null)
+  }, [props.moduleTarget])
+
+  useEffect(() => {
+    if (!opening || !injected.sources) return
+    if (props.active === false) {
+      setSourcePage(null)
+      return
+    }
+    let live = true
+    void injected.sources().then((result) => {
+      if (live) setSourcePage(result.sources)
+    }, (error: unknown) => {
+      if (!live) return
+      returnToSourcesButton.current = true
+      setSourcePage(null)
+      show(false, t('failed') + ' · ' + String(error))
+    })
+    return () => { live = false }
+  }, [opening, injected, props.active, show, t])
+
+  useLayoutEffect(() => {
+    if (catalog.current) catalog.current.inert = opening
+    if (sourcePage === null && returnToSourcesButton.current) {
+      returnToSourcesButton.current = false
+      catalog.current?.querySelector<HTMLButtonElement>('.dpc-sourceButton')?.focus({ preventScroll: true })
+    }
+  }, [sourcePage, opening])
 
   // Project skills: the registered-workspace picker ('' = global catalog).
   const [workspace, setWorkspace] = useState('')
@@ -320,7 +397,14 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
   const generation = useRef(0)
   const nextTop = useRef<number | null>(null)
   useLayoutEffect(() => {
-    if (nextTop.current !== null && scroll.current) scroll.current.scrollTop = nextTop.current
+    if (nextTop.current !== null && scroll.current) {
+      scroll.current.scrollTop = nextTop.current
+      const media: Partial<Pick<Window, 'matchMedia'>> = window
+      const animation: Partial<Pick<HTMLDivElement, 'animate'>> = scroll.current
+      if (media.matchMedia?.('(prefers-reduced-motion: no-preference)').matches) {
+        animation.animate?.([{ opacity: 0.8 }, { opacity: 1 }], { duration: 130, easing: 'ease-out' })
+      }
+    }
     nextTop.current = null
   }, [workspace])
   const [workspaces, setWorkspaces] = useState<{ supported: boolean; items: WorkspaceItemView[] } | null>(null)
@@ -348,6 +432,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
 
   useEffect(() => {
     let current = true
+    if (props.active === false) return
     const scope = target === '' ? undefined : { workspace: target }
     void injected.list(scope).then(
       (body) => {
@@ -371,13 +456,16 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
       },
     )
     return () => { current = false }
-  }, [injected, reload, t, target, show])
+  }, [injected, reload, t, target, show, props.active])
 
   useEffect(() => {
-    if (!skills?.some(skill => linkedServiceState(skill) !== undefined)) return
+    if (props.active === false || !skills?.some((skill) => {
+      const state = linkedServiceState(skill)
+      return state && state !== 'disabled'
+    })) return
     const timer = window.setTimeout(() => { setReload(value => value + 1) }, 2500)
     return () => { window.clearTimeout(timer) }
-  }, [skills])
+  }, [skills, props.active])
 
   useEffect(() => {
     let current = true
@@ -560,42 +648,70 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
     setImportState({
       kind: 'zip',
       path: '',
-      zipName: null,
-      zipData: null,
-      zipBytes: 0,
+      files: [],
       dest: workspace === '' ? 'user' : 'workspace',
       destId: workspace,
       conflict: 'skip',
     })
   }, [workspace])
 
-  const onZipPick = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (file === undefined || importState === null) return
-    if (file.size > ZIP_MAX_BYTES) {
-      setImportError(t('zipTooLarge'))
+  const picker = useRef<HTMLInputElement | null>(null)
+  const chooseImport = useCallback(async (): Promise<void> => {
+    if (importState?.kind !== 'folder' || !injected.pickFolder) {
+      picker.current?.click()
       return
     }
     try {
-      const data = await readZipBase64(file)
-      setImportState({ ...importState, zipName: file.name, zipData: data, zipBytes: file.size })
-      setImportError(null)
-    } catch {
-      setImportError(t('failed'))
+      const path = await injected.pickFolder()
+      if (path) {
+        setImportState(current => current === importState ? { ...current, path, files: [] } : current)
+        setImportError(null)
+        setImportOutcome(null)
+      }
+    } catch (error) {
+      setImportError(t('failed') + ' · ' + String(error))
     }
+  }, [importState, injected, t])
+
+  const onChooseImport = useCallback(() => { void chooseImport() }, [chooseImport])
+
+  const onPick = (event: ChangeEvent<HTMLInputElement>): void => {
+    const files = Array.from(event.currentTarget.files ?? [])
+    event.currentTarget.value = ''
+    const first = files.at(0)
+    if (!first || !importState) return
+    const kind = importState.kind
+    setImportOutcome(null)
+    setImportError(null)
+    setImportState({ ...importState, files: [], path: '' })
+    if ((kind === 'zip' && !/\.zip$/i.test(first.name)) || (kind === 'file' && !/\.md$/i.test(first.name))) {
+      setImportError(t(kind === 'zip' ? 'importPickZip' : 'importPickMd'))
+      return
+    }
+    const path = kind === 'file' ? injected.pathFor?.(first) : undefined
+    if (!path && (files.length > 1000 || files.reduce((total, file) => total + file.size, 0) > ZIP_MAX_BYTES)) {
+      setImportError(t(files.length > 1000 ? 'importFileLimit' : 'zipTooLarge'))
+      return
+    }
+    setImportState({ ...importState, files: path ? [] : files, path: path ?? '' })
   }
 
+  let importAccept: string | undefined
+  let importChooseLabel = t('importChooseFile')
+  if (importState?.kind === 'zip') {
+    importAccept = '.zip'
+    importChooseLabel = t('importChooseZip')
+  } else if (importState?.kind === 'folder') {
+    importChooseLabel = t('importChooseFolder')
+  } else if (importState?.kind === 'file') {
+    importAccept = '.md'
+  }
+  const importPathLabel = t(importState?.kind === 'folder' ? 'importKindFolder' : 'importKindFile')
+  const picked = importState?.files.at(0)
+  const pickedName = picked?.webkitRelativePath.split('/')[0] || picked?.name
+  const ready = !!importState && (!!picked || (importState.kind !== 'zip' && !!importState.path.trim()))
   const doImport = useCallback(async (): Promise<void> => {
-    if (importState === null) return
-    if (importState.kind === 'zip' && importState.zipData === null) {
-      setImportError(t('importPickZip'))
-      return
-    }
-    if (importState.kind !== 'zip' && importState.path.trim() === '') {
-      setImportError(t('importPickPath'))
-      return
-    }
+    if (!importState || !ready) return
     let dest: ImportRequest['dest'] | null = null
     if (importState.dest === 'user') dest = { kind: 'user' }
     else if (importState.destId !== '') dest = { kind: 'workspace', id: importState.destId }
@@ -606,9 +722,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
     setImportBusy(true)
     setImportError(null)
     try {
-      const source = importState.kind === 'zip'
-        ? { kind: 'zip' as const, data: importState.zipData as string }
-        : { kind: importState.kind, path: importState.path.trim() }
+      const source = await importSource(importState, t)
       const body: ImportRequest = { source, dest, conflict: importState.conflict }
       const result = await injected.importSkills(body)
       setImportOutcome(result)
@@ -621,7 +735,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
     } finally {
       setImportBusy(false)
     }
-  }, [importState, injected, t, workspace])
+  }, [importState, injected, ready, t, workspace])
 
   const openUserSkills = useCallback((): void => {
     void doOpen({ target: 'user-skills' })
@@ -699,10 +813,11 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
   }, [doRemoveRoot])
 
   const closeImport = useCallback((): void => {
+    if (importBusy) return
     setImportState(null)
     setImportOutcome(null)
     setImportError(null)
-  }, [])
+  }, [importBusy])
 
   const onImportClick = useCallback((): void => {
     void doImport()
@@ -727,7 +842,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
   }
   const effectiveModule = moduleCounts.has(moduleFilter) ? moduleFilter : 'all'
   const captionOf = (skill: SkillRowView): string => {
-    if (!skill.product) return sourceLabelOf(skill)
+    if (!skill.product || skill.source !== 'product') return sourceLabelOf(skill)
     if (effectiveSource === 'product' && effectiveModule !== 'all') return ''
     if (effectiveSource === 'product') return skill.product.name
     return t('sourceProduct') + ' · ' + skill.product.name
@@ -738,6 +853,10 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
     && (status === 'all' || (status === 'on' && isEnabled(skill)) || (status === 'off' && !isEnabled(skill))
       || (status === 'editable' && skill.editable) || policyTag(skill).key === status)
     && needle.split(/\s+/).every(term => [skill.name, skill.product?.title ?? '', skill.product?.name ?? '', skill.description, skill.whenToUse ?? '', sourceLabelOf(skill)].some(text => text.toLowerCase().includes(term))))
+  const firstModule = filtered[0]?.product
+  const lockedService = firstModule && filtered.every(item => item.product?.id === firstModule.id)
+    ? firstModule.services?.find(item => item.state === 'disabled' || item.state === 'shadowed')
+    : undefined
   const enabledCount = filtered.filter(isEnabled).length
   const available = filtered.filter(skill => skill.policyEditable)
   const chosen = available.filter(skill => selected?.includes(skill.name))
@@ -799,7 +918,9 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
     if (detail) void copySkill(detail)
   }, [copySkill, detail])
   const changeImportKind = useCallback((kind: ImportState['kind']): void => {
-    setImportState(current => current === null ? current : { ...current, kind })
+    setImportError(null)
+    setImportOutcome(null)
+    setImportState(current => current === null || kind === current.kind ? current : { ...current, kind, path: '', files: [] })
   }, [])
   const changeImportDest = useCallback((value: string): void => {
     setImportState((current) => {
@@ -817,18 +938,33 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
   const disableChosen = useCallback((): void => {
     void changePolicy(chosen.filter(row => isEnabled(row)), false)
   }, [changePolicy, chosen])
+  const openSources = useCallback(() => { setSourcePage('loading') }, [])
+  const closeSources = useCallback((): void => {
+    returnToSourcesButton.current = true
+    setSourcePage(null)
+  }, [])
+  const refreshSources = useCallback((): void => {
+    setSourceFilter('all')
+    setModuleFilter('all')
+    setSelected(null)
+    setReload(value => value + 1)
+  }, [])
   const sources = skills === null ? [] : [...new Map(skills.map(skill => [sourceKeyOf(skill), sourceLabelOf(skill)])).entries()]
     .map(([id, label]) => ({ id, label, count: sourceCounts.get(id) ?? 0 }))
 
   return (
     <div className="dpc-pane">
       <FeedbackToast feedback={feedback} onDone={clear} />
-      <div className="dpc-catalog" hidden={editor !== null}>
+      {managing && <SkillSources t={t} injected={injected} initialRows={sourcePage}
+        back={closeSources} changed={refreshSources} />}
+      <div className="dpc-catalog" hidden={editor !== null || managing} aria-busy={opening} ref={catalog}>
         <div className="dpc-paneTop">
           <div className="dpc-head">
             <IconSkill aria-hidden="true" />
             <h3>{t('skillsTitle')}</h3>
             <span className="dpc-spacer" />
+            {injected.sources && <Button className="dpc-sourceButton" variant="ghost" size="sm"
+              disabled={busy} aria-busy={opening} onClick={openSources}>{t('manageSources')}</Button>}
             <Button variant="ghost" size="sm" onClick={openUserSkills}>{t('openUserSkills')}</Button>
             <Button variant="ghost" size="sm" disabled={busy} onClick={openImport}>{t('importSkills')}</Button>
             <Button
@@ -883,7 +1019,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
               {switching && <span className="dpc-loading">{t('loading')}</span>}
             </span>
             <span className="dpc-spacer" />
-            <Button size="sm" variant="ghost" disabled={busy} onClick={toggleBatch}>{selected ? t('cancel') : t('batch')}</Button>
+            <Button size="sm" variant="ghost" disabled={busy || (!selected && !available.length)} onClick={toggleBatch}>{selected ? t('cancel') : t('batch')}</Button>
             <div className="dpc-segments">
               {['list', 'cards'].map(view => <button type="button" key={view} className="dpc-segment" aria-pressed={cards === (view === 'cards')}
                 data-active={cards === (view === 'cards') || undefined} onClick={() => {
@@ -893,6 +1029,10 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
                 }}>{t(view)}</button>)}
             </div>
           </div>
+          {lockedService && <div className="dpc-banner" data-kind="info">
+            <span className="dpc-bannerBody">{firstModule?.name} · {t(lockedService.state === 'shadowed' ? 'productConflict' : 'modulePaused')}</span>
+            {props.onOpenMcp && <button type="button" className="dpc-link" onClick={() => props.onOpenMcp?.(lockedService.serverName)}>{t('viewServer')}</button>}
+          </div>}
           {selected && <div className="dpc-listHead">
             <label><input type="checkbox" disabled={busy || !available.length} checked={!!available.length && available.length === chosen.length}
               onChange={(e) => { setSelected(e.target.checked ? available.map(row => row.name) : []) }} /> {t('selectAll')} ({chosen.length})</label>
@@ -905,12 +1045,13 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
         </div>
 
         <div className="dpc-scroll" ref={scroll} aria-busy={switching}>
-          {skills === null && <p className="dpc-empty">{t('loading')}</p>}
+          {skills === null && <p className="dpc-empty" role="status">{t('loading')}</p>}
           {skills !== null && filtered.length === 0 && <p className="dpc-empty">{skills.length === 0 ? t('emptySkills') : t('noMatch')}</p>}
           {skills !== null && filtered.length > 0 && (
             <ul className={cards ? 'dpc-cards' : 'dpc-rows'}>
               {filtered.map(skill => (
                 <SkillCard
+                  groupedWarning={!!lockedService}
                   key={`${skill.source}/${skill.name}`}
                   skill={skill}
                   t={t}
@@ -939,7 +1080,7 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
             )}
           </div>
           <p className="dpc-intro">{t('rootsIntro')}</p>
-          {roots === null && <p className="dpc-empty">{t('loading')}</p>}
+          {roots === null && <p className="dpc-empty" role="status">{t('loading')}</p>}
           {roots !== null && roots.length === 0 && <p className="dpc-empty">{t('emptyRoots')}</p>}
           {roots !== null && roots.length > 0 && (
             <ul className="dpc-roots">
@@ -982,14 +1123,14 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
 
       </div>
       {editor !== null && (
-        <section className="dpc-scroll dpc-detail" key={editor.mode}>
+        <section className="dpc-detail" key={editor.mode}>
           <div className="dpc-cardRow">
             <Button variant="ghost" autoFocus disabled={busy} onClick={closeEditor}>← {t('back')}</Button>
             <span className="dpc-spacer" />
             {detail && <span className="dpc-tag">{sourceLabelOf(detail)}</span>}
             {readOnly && detail?.editable && <Button variant="outline" size="sm" onClick={startEdit}>{t('edit')}</Button>}
           </div>
-          <div className="dpc-form">
+          <div className="dpc-form dpc-detailBody">
             {readOnly && <>
               <h3>{detail?.product?.title ?? editor.name}</h3>
               <p>{editor.description}</p>
@@ -1006,6 +1147,14 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
                   </div>}
                 </div>
                 <strong>{t('source')}</strong><span>{detail && sourceLabelOf(detail)}{detail?.product && ' · ' + detail.product.name + ' ' + t('productVersion').replace('{version}', detail.product.version)} · {workspaces?.items.find(item => item.id === workspace)?.title ?? t('workspaceAll')}</span>
+                {detail && <>
+                  {detail.shadowedCount && <><strong>{t('sameName')}</strong><span>{t('hiddenCopies')} {detail.shadowedCount}</span></>}
+                  <strong>{t('skillUsage')}</strong><span>{detail.usage
+                    ? String(detail.usage.count) + ' · ' + new Date(detail.usage.last).toLocaleString() : t('neverLoaded')}</span>
+                  {(detail.agent || detail.source === 'user-agents') && <>
+                    <strong>{t('compatibility')}</strong><span>{t('foreignCompatibility')}</span>
+                  </>}
+                </>}
                 {detail?.product && (detail.product.services?.length || detail.product.servers.length > 0) && <>
                   <strong>{t('relatedServers')}</strong>
                   <span>{(detail.product.services ?? detail.product.servers.map(serverName => ({ serverName, state: 'unavailable' as const }))).map((item) => {
@@ -1149,46 +1298,41 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
               <span>{t('importSourceKind')}</span>
               <Choice<ImportState['kind']> label={t('importSourceKind')} value={importState.kind}
                 options={[{ id: 'zip', label: t('importKindZip') }, { id: 'folder', label: t('importKindFolder') }, { id: 'file', label: t('importKindFile') }]}
-                onChange={changeImportKind} />
+                disabled={importBusy} onChange={changeImportKind} />
             </div>
-            {importState.kind === 'zip' && (
-              <div className="dpc-label">
-                <div className="dpc-cardRow">
-                  <label className="dpc-link" htmlFor="dpc-import-zip" style={{ cursor: 'pointer' }}>{t('importChooseZip')}</label>
-                  <span>{importState.zipName ?? t('importPickZip')}</span>
-                </div>
-                <input
-                  id="dpc-import-zip"
-                  type="file"
-                  accept=".zip,application/zip,application/x-zip-compressed"
-                  style={{ display: 'none' }}
-                  onChange={event => void onZipPick(event)}
-                />
-              </div>
-            )}
-            {importState.kind !== 'zip' && (
-              <label className="dpc-label">
-                <span>{importState.kind === 'folder' ? t('importKindFolder') : t('importKindFile')}</span>
-                <input
-                  className="dpc-input"
-                  type="text"
-                  placeholder={importState.kind === 'folder' ? t('importFolderPlaceholder') : t('importFilePlaceholder')}
-                  value={importState.path}
-                  onChange={(event) => { setImportState({ ...importState, path: event.target.value }) }}
-                />
-              </label>
-            )}
+            <div className="dpc-pick">
+              <input hidden type="file" key={importState.kind}
+                ref={(node) => {
+                  picker.current = node
+                  if (node) node.webkitdirectory = importState.kind === 'folder'
+                }}
+                accept={importAccept}
+                onChange={onPick} />
+              <Button variant="outline" disabled={importBusy} onClick={onChooseImport}>
+                {importChooseLabel}
+              </Button>
+              {importState.kind === 'zip' || pickedName
+                ? <span role="status">{pickedName ?? t('importZipHint')}</span>
+                : <input className="dpc-input" type="text" disabled={importBusy}
+                  aria-label={importPathLabel}
+                  placeholder={t('importPickPath')} value={importState.path}
+                  onChange={(event) => {
+                    setImportError(null)
+                    setImportOutcome(null)
+                    setImportState({ ...importState, path: event.target.value })
+                  }} />}
+            </div>
             <div className="dpc-label">
               <span>{t('importDest')}</span>
               <Choice label={t('importDest')} value={importState.dest === 'user' ? 'user' : importState.destId}
                 options={[{ id: 'user', label: t('importDestUser') }, ...(workspaces?.items ?? []).filter(item => item.available).map(item => ({ id: item.id, label: item.title }))]}
-                onChange={changeImportDest} />
+                disabled={importBusy} onChange={changeImportDest} />
             </div>
             <div className="dpc-label">
               <span>{t('importConflict')}</span>
               <Choice<ImportState['conflict']> label={t('importConflict')} value={importState.conflict}
                 options={[{ id: 'skip', label: t('conflictSkip') }, { id: 'overwrite', label: t('conflictOverwrite') }]}
-                onChange={changeImportConflict} />
+                disabled={importBusy} onChange={changeImportConflict} />
             </div>
             {importError !== null && <p className="dpc-formError">{importError}</p>}
             {importOutcome !== null && (
@@ -1207,8 +1351,8 @@ export function SkillsTab(props: { t: Translate; injected: SkillsInjected; onOpe
             )}
             <div className="dpc-cardRow">
               <span className="dpc-spacer" />
-              <Button variant="ghost" onClick={closeImport}>{t('close')}</Button>
-              <Button variant="primary" disabled={importBusy} onClick={onImportClick}>
+              <Button variant="ghost" disabled={importBusy} onClick={closeImport}>{t('close')}</Button>
+              <Button variant="primary" disabled={importBusy || !ready} onClick={onImportClick}>
                 {importBusy ? t('importBusy') : t('importRun')}
               </Button>
             </div>

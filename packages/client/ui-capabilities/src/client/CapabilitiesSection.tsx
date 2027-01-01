@@ -27,7 +27,16 @@ export function CapabilitiesSection(props: {
   // The skills page mounts immediately; a tab mounts only when first
   // selected, then stays mounted while hidden so drafts survive switching.
   const [visitedIds, setVisitedIds] = useState<ReadonlySet<string>>(() => new Set(['skills']))
-  const openMcp = useCallback((): void => { setActiveId('mcp') }, [])
+  const [serverTarget, setServerTarget] = useState<{ name: string }>()
+  const [moduleTarget, setModuleTarget] = useState<{ id: string }>()
+  const openMcp = useCallback((name: string): void => {
+    setServerTarget({ name })
+    setActiveId('mcp')
+  }, [])
+  const openSkills = useCallback((id: string): void => {
+    setModuleTarget({ id })
+    setActiveId('skills')
+  }, [])
 
   useEffect(() => {
     setVisitedIds((previous) => {
@@ -92,8 +101,8 @@ export function CapabilitiesSection(props: {
               hidden={!selected}
             >
               {row.id === 'skills'
-                ? <SkillsTab t={t} injected={skills} onOpenMcp={openMcp} />
-                : <McpTab t={t} injected={mcp} leaveGuard={props.leaveGuard} />}
+                ? <SkillsTab t={t} injected={skills} active={selected} moduleTarget={moduleTarget} onOpenMcp={openMcp} />
+                : <McpTab t={t} injected={mcp} serverTarget={serverTarget} onOpenSkills={openSkills} leaveGuard={props.leaveGuard} />}
             </div>
           )
         })}
