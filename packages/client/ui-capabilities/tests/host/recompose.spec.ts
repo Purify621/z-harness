@@ -111,3 +111,12 @@ describe('recomposeProfile（在线重组）', () => {
     await expect(recomposeProfile(host)).resolves.toBe(false)
   })
 })
+
+
+it('does not report live application for old or malformed HMR service contracts', async () => {
+  for (const hmr of [{ reconcileProfile: () => ({}) }, { runExclusive: () => null, reconcileProfile: () => ({}) }]) {
+    await expect(recomposeProfile(stubHost({ get: () => hmr }))).resolves.toBe(false)
+  }
+  const hmr = { runExclusive: (run: () => unknown) => run(), reconcileProfile: () => ({ pending: 'unknown' }) }
+  await expect(recomposeProfile(stubHost({ get: () => hmr }))).resolves.toBe(false)
+})

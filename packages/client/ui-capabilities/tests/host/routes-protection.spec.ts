@@ -63,7 +63,7 @@ function managementFixture() {
         return () => { routes.delete(route.path) }
       },
     },
-    get: name => {
+    get: (name) => {
       if (name === 'workspaceRegistry') return { list: () => [{ id: 'project', path: workspace }] }
       if (name === 'hmr') return {
         runExclusive: (operation: () => Promise<unknown>) => operation(),
