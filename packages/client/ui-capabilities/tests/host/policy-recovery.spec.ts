@@ -37,7 +37,7 @@ it('publishes invocation restrictions before releasing previous policy and rejec
     policy.set(['skill.md'], false)
     expect(operations).toEqual(['register:', 'register:skill.md', 'release:'])
     policy.dispose()
-    expect(() => policy.set(['skill.md'], true)).toThrow('Skill settings closed')
+    expect(() => { policy.set(['skill.md'], true) }).toThrow('Skill settings closed')
     expect(operations).toEqual(['register:', 'register:skill.md', 'release:', 'release:skill.md'])
     expect(preferences(home, 'disabled-skills.json').current).toEqual(new Set(['skill.md']))
   } finally {
