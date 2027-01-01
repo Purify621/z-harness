@@ -1,9 +1,12 @@
-import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { parseCredentialsDocument } from '@deepseek-ai/dsh-credentials-local'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { clearCosTokenCredential, clearStoredSession, cosPageNavigationAllowed, cosPageTokenArgument, ensureQwenApiKey, loginCos, productUserView, readProductServices, readRememberedAccount, readStoredSession, restoreCosSession, sessionDirectoryId, syncCosTokenCredential, writeRememberedAccount, writeStoredSession, type CosSession } from '../src/cos-api.ts'
+
+vi.mock('node:crypto', { spy: true })
 
 const origin = 'http://10.10.0.231:30000'
 const webOrigin = 'http://10.10.0.231:3008'
@@ -141,18 +144,144 @@ describe('COS login', () => {
     homes.push(home)
     await ensureQwenApiKey(home, 'sk-test')
     await syncCosTokenCredential(home, 'bearer tok-1')
-    expect(readFileSync(join(home, '.credentials.yaml'), 'utf8')).toBe(
-      'version: 1\nrefs:\n  COS_TOKEN: "bearer tok-1"\n  QWEN_API_KEY: sk-test\n',
-    )
+    expect(parseCredentialsDocument(readFileSync(join(home, '.credentials.yaml'), 'utf8'), 'test').refs.get('COS_TOKEN')).toBe('bearer tok-1')
     await syncCosTokenCredential(home, 'bearer tok-2')
-    expect(readFileSync(join(home, '.credentials.yaml'), 'utf8')).toBe(
-      'version: 1\nrefs:\n  COS_TOKEN: "bearer tok-2"\n  QWEN_API_KEY: sk-test\n',
-    )
+    expect(parseCredentialsDocument(readFileSync(join(home, '.credentials.yaml'), 'utf8'), 'test').refs.get('COS_TOKEN')).toBe('bearer tok-2')
     await clearCosTokenCredential(home)
     expect(readFileSync(join(home, '.credentials.yaml'), 'utf8')).toBe(
       'version: 1\nrefs:\n  QWEN_API_KEY: sk-test\n',
     )
     await expect(syncCosTokenCredential(home, '')).rejects.toThrow('COS token cannot be stored')
     await expect(syncCosTokenCredential(home, 'line\nbreak')).rejects.toThrow('COS token cannot be stored')
+  })
+
+  const token = 'Bearer ' + 'a'.repeat(391)
+  const header = 'version: 1\nrefs:\n'
+  const tail = ('    ' + 'a'.repeat(75) + '\\\n').repeat(5) + '    ' + 'a'.repeat(16) + '"\n'
+  const other = '  QWEN_API_KEY: custom\nrecords:\n  mock/test:\n    kind: grant\n    payload: { version: 1 }\n'
+  const broken = header + '  COS_TOKEN: "' + token + '"\n' + tail + other
+
+  function fixture(text: string) {
+    const home = mkdtempSync(join(tmpdir(), 'cos-restart-'))
+    homes.push(home)
+    const path = join(home, '.credentials.yaml')
+    writeFileSync(path, text, { mode: 0o600 })
+    const read = () => readFileSync(path, 'utf8')
+    return { home, path, read, parse: () => parseCredentialsDocument(read(), 'test') }
+  }
+
+  it('leaves folded tokens untouched on restart and edits the whole value on rotation and sign-out', async () => {
+    const folded = header + '  COS_TOKEN: "Bearer \\\n' + tail + other
+    const { home, path, read, parse } = fixture(folded)
+    const stamp = statSync(path).mtimeMs
+    await ensureQwenApiKey(home, 'default')
+    await syncCosTokenCredential(home, token)
+    expect(read()).toBe(folded)
+    expect(statSync(path).mtimeMs).toBe(stamp)
+    await syncCosTokenCredential(home, 'b'.repeat(398))
+    expect(parse().refs.get('COS_TOKEN')).toBe('b'.repeat(398))
+    await clearCosTokenCredential(home)
+    expect([...parse().refs]).toEqual([['QWEN_API_KEY', 'custom']])
+    expect(parse().records.size).toBe(1)
+  })
+
+  it('backs up duplicate continuations once and preserves the other credentials across launches', async () => {
+    const { home, parse } = fixture(broken)
+    for (let i = 0; i < 2; i++) {
+      await ensureQwenApiKey(home, 'default')
+      await syncCosTokenCredential(home, token)
+      expect(parse().refs.get('COS_TOKEN')).toBe(token)
+      expect(parse().refs.get('QWEN_API_KEY')).toBe('custom')
+      expect(parse().records.get('mock/test')).toEqual({ kind: 'grant', payload: { version: 1 } })
+    }
+    const backups = readdirSync(home).filter(name => name.endsWith('.bak'))
+    expect(backups).toHaveLength(1)
+    expect(readFileSync(join(home, backups[0]!), 'utf8')).toBe(broken)
+  })
+
+  it('refuses unrelated damage or a different token suffix without rewriting or logging values', async () => {
+    for (const original of [broken.replace('    a', '    x'), broken + 'bad: [', 'version: 1\nrefs:\n  KEY: []\n']) {
+      const { home, read } = fixture(original)
+      const attempt = ensureQwenApiKey(home, 'default')
+      await expect(attempt).rejects.toMatchObject({ code: 'DESKTOP_INVALID_CREDENTIALS' })
+      await expect(attempt).rejects.not.toThrow(token)
+      expect(read()).toBe(original)
+      expect(readdirSync(home)).toEqual(['.credentials.yaml'])
+    }
+  })
+
+  it('migrates flat references even when the configured Qwen key needs no update', async () => {
+    const { home, read, parse } = fixture('QWEN_API_KEY: custom\nCOS_TOKEN: previous\nOTHER: "001"\n')
+    await ensureQwenApiKey(home, 'default')
+    expect(Object.fromEntries(parse().refs)).toEqual({ QWEN_API_KEY: 'custom', COS_TOKEN: 'previous', OTHER: '001' })
+    const migrated = read()
+    await syncCosTokenCredential(home, 'previous')
+    expect(read()).toBe(migrated)
+  })
+
+  it('adds a missing Qwen key while migrating flat references', async () => {
+    const { home, parse } = fixture('OTHER: custom\n')
+    await ensureQwenApiKey(home, 'default')
+    expect(Object.fromEntries(parse().refs)).toEqual({ OTHER: 'custom', QWEN_API_KEY: 'default' })
+  })
+
+  it('leaves both files untouched when the recovery backup already exists', async () => {
+    const { home, path, read } = fixture(broken)
+    const id = randomUUID()
+    const backup = `${path}.${id}.bak`
+    writeFileSync(backup, 'previous backup')
+    vi.mocked(randomUUID).mockReturnValueOnce(id)
+    await expect(ensureQwenApiKey(home, 'default')).rejects.toMatchObject({ code: 'EEXIST' })
+    expect(read()).toBe(broken)
+    expect(readFileSync(backup, 'utf8')).toBe('previous backup')
+  })
+
+  it('refuses a stale file even after making an exact recovery backup', async () => {
+    const { home, path, read } = fixture(broken)
+    const replacement = 'version: 1\nrefs:\n  QWEN_API_KEY: external-editor\n'
+    const id = randomUUID()
+    vi.mocked(randomUUID).mockImplementationOnce(() => {
+      writeFileSync(path, replacement, { mode: 0o600 })
+      return id
+    })
+    await expect(ensureQwenApiKey(home, 'default')).rejects.toMatchObject({ code: 'DESKTOP_INVALID_CREDENTIALS' })
+    expect(read()).toBe(replacement)
+    expect(readFileSync(`${path}.${id}.bak`, 'utf8')).toBe(broken)
+  })
+
+  it('refuses to rotate a COS anchor that also changes another ref or unknown field', async () => {
+    for (const original of [
+      'version: 1\nrefs:\n  COS_TOKEN: &shared old\n  OTHER: *shared\n',
+      'version: 1\nrefs:\n  COS_TOKEN: &shared old\nforeign: *shared\n',
+    ]) {
+      const { home, read } = fixture(original)
+      await expect(syncCosTokenCredential(home, 'new')).rejects.toMatchObject({ code: 'DESKTOP_INVALID_CREDENTIALS' })
+      expect(read()).toBe(original)
+    }
+  })
+
+  it('refuses invalid UTF-8 without altering the original bytes', async () => {
+    const { home, path } = fixture('')
+    const bytes = Buffer.from([0xff, 0xfe, 0xfd])
+    writeFileSync(path, bytes, { mode: 0o600 })
+    await expect(ensureQwenApiKey(home, 'default')).rejects.toMatchObject({ code: 'DESKTOP_INVALID_CREDENTIALS' })
+    expect(readFileSync(path)).toEqual(bytes)
+  })
+
+  it('repairs a proven duplicate continuation with CRLF and privately backs up exact bytes', async () => {
+    const original = broken.replaceAll('\n', '\r\n')
+    const { home, parse } = fixture(original)
+    await ensureQwenApiKey(home, 'default')
+    expect(parse().refs.get('COS_TOKEN')).toBe(token)
+    expect(parse().refs.get('QWEN_API_KEY')).toBe('custom')
+    const backup = readdirSync(home).find(name => name.endsWith('.bak'))
+    expect(backup).toBeDefined()
+    expect(readFileSync(join(home, backup!), 'utf8')).toBe(original)
+  })
+
+  it('serializes concurrent seed and token updates without dropping either value', async () => {
+    const { home, parse } = fixture('version: 1\nrefs: {}\n')
+    await Promise.all([ensureQwenApiKey(home, 'default'), syncCosTokenCredential(home, 'a: $&')])
+    expect(Object.fromEntries(parse().refs)).toEqual({ QWEN_API_KEY: 'default', COS_TOKEN: 'a: $&' })
   })
 })

@@ -75,8 +75,14 @@ export function connectDesktopWelcome(
     if (!response.ok) throw new WelcomeHttpError(response.status)
     const envelope: unknown = await response.json()
     if (!record(envelope) || envelope.type !== 'server-response' || envelope.rpcId !== rpcId
-      || !record(envelope.result) || envelope.result.ok !== true) {
-      throw new Error('desktop welcome: Web RPC failed')
+      || !record(envelope.result) || typeof envelope.result.ok !== 'boolean') {
+      throw new HarnessError(`desktop welcome: Web RPC failed (${method}, invalid response)`, 'DESKTOP_INVALID_RPC_RESPONSE')
+    }
+    if (!envelope.result.ok) {
+      const error = envelope.result.error
+      const code = record(error) ? error.code : undefined
+      const reason = code === 'gateway/internal' || code === 'gateway/bad-request' ? code : 'request rejected'
+      throw new HarnessError(`desktop welcome: Web RPC failed (${method}, ${reason})`, 'DESKTOP_RPC_FAILED')
     }
     return envelope.result.value
   }

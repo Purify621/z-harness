@@ -6,6 +6,7 @@ import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { editProductCredential } from './product-credentials.ts'
 
 /** Directory name of this product's harness home. Official clients keep `~/.dsh`. */
 export const PRODUCT_HOME_DIR = '.zharness'
@@ -172,16 +173,10 @@ export function sessionDirectoryId(userId: string): string {
  * @param apiKey - key from the service file.
  */
 export async function ensureQwenApiKey(home: string, apiKey: string): Promise<void> {
-  await mkdir(home, { recursive: true })
-  const path = join(home, '.credentials.yaml')
-  const current = await readOptional(path)
-  if (current.includes('QWEN_API_KEY:')) return
-  const line = `  QWEN_API_KEY: ${apiKey}\n`
-  const next = current.includes('refs:')
-    ? current.replace(/refs:[^\n]*\r?\n/, match => `${match}${line}`)
-    : `version: 1\nrefs:\n${line}${current}`
-  await writeFile(path, next, { encoding: 'utf8', mode: 0o600 })
-  await chmod(path, 0o600)
+  if (apiKey.length === 0 || /[\u0000\r\n]/.test(apiKey)) {
+    throw new CosError('Qwen key cannot be stored as a credential reference', 'COS_CONFIGURATION_INVALID')
+  }
+  await editProductCredential(home, { ref: 'QWEN_API_KEY', value: apiKey })
 }
 
 /**
@@ -195,28 +190,7 @@ export async function syncCosTokenCredential(home: string, token: string): Promi
   if (token.length === 0 || /[\u0000\r\n]/.test(token)) {
     throw new CosError('COS token cannot be stored as a credential reference', 'COS_TOKEN_INVALID')
   }
-  await mkdir(home, { recursive: true })
-  const path = join(home, '.credentials.yaml')
-  const current = await readOptional(path)
-  const entry = `  ${COS_TOKEN_CREDENTIAL_REF}: ${JSON.stringify(token)}`
-  const existingPattern = new RegExp(`^[ \\t]*${COS_TOKEN_CREDENTIAL_REF}:.*$`, 'm')
-  let next: string
-  if (existingPattern.test(current)) {
-    next = current.replace(existingPattern, entry)
-  } else if (current === '') {
-    next = `version: 1\nrefs:\n${entry}\n`
-  } else if (/^refs:[ \t]*\{\}[ \t]*$/m.test(current)) {
-    next = current.replace(/^refs:[ \t]*\{\}[ \t]*$/m, `refs:\n${entry}`)
-  } else if (/^refs:[ \t]*$/m.test(current)) {
-    next = current.replace(/^refs:[ \t]*\r?\n?/m, `refs:\n${entry}\n`)
-  } else if (current.includes('refs:')) {
-    next = current.replace(/refs:[^\n]*\r?\n/, match => `${match}${entry}\n`)
-  } else {
-    next = `version: 1\nrefs:\n${entry}\n${current}`
-  }
-  if (!next.endsWith('\n')) next += '\n'
-  await writeFile(path, next, { encoding: 'utf8', mode: 0o600 })
-  await chmod(path, 0o600)
+  await editProductCredential(home, { ref: COS_TOKEN_CREDENTIAL_REF, value: token })
 }
 
 /**
@@ -225,14 +199,7 @@ export async function syncCosTokenCredential(home: string, token: string): Promi
  * @param home - product harness home.
  */
 export async function clearCosTokenCredential(home: string): Promise<void> {
-  const path = join(home, '.credentials.yaml')
-  const current = await readOptional(path)
-  if (current === '') return
-  const existingPattern = new RegExp(`^[ \\t]*${COS_TOKEN_CREDENTIAL_REF}:.*(?:\\r?\\n|$)`, 'gm')
-  const next = current.replace(existingPattern, '')
-  if (next === current) return
-  await writeFile(path, next, { encoding: 'utf8', mode: 0o600 })
-  await chmod(path, 0o600)
+  await editProductCredential(home, { ref: COS_TOKEN_CREDENTIAL_REF, value: undefined })
 }
 
 /**

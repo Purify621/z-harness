@@ -128,6 +128,21 @@ describe('desktop welcome Web operations', () => {
     await expect(connectDesktopWelcome(url, cookie, host.send).read()).rejects.toThrow('desktop welcome: Web request failed (HTTP 500)')
   })
 
+  it('reports the failed credential method and known code without provider messages', async () => {
+    const host = transport()
+    const send = host.send.getMockImplementation()!
+    host.send.mockImplementation(async (input, init) => {
+      const { method, rpcId } = JSON.parse(init!.body as string) as { method: string; rpcId: string }
+      if (method !== 'credentials/describe') return send(input, init)
+      return Response.json({ type: 'server-response', rpcId, result: {
+        ok: false, error: { code: 'gateway/internal', message: 'private secret' },
+      } })
+    })
+    await expect(connectDesktopWelcome(url, cookie, host.send).read()).rejects.toMatchObject({
+      code: 'DESKTOP_RPC_FAILED', message: 'desktop welcome: Web RPC failed (credentials/describe, gateway/internal)',
+    })
+  })
+
   it('keeps provider diagnostics out of failures and rejects unmatched RPC envelopes', async () => {
     const host = transport()
     const backend = connectDesktopWelcome(url, cookie, host.send)

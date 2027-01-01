@@ -18,8 +18,13 @@ const pragma = (path: string, name: string): number => {
 }
 
 /** Random text per Session, so neither compression nor shared trigrams keep the index small. */
-const bulky = (id: string): ReturnType<typeof turns> => turns(0, ...Array.from({ length: 6 }, (_, turn) =>
-  `${id} reply ${turn} ${randomBytes(20_000).toString('base64')}`))
+const bulky = (id: string): ReturnType<typeof turns> => turns(0, ...Array.from({ length: 6 }, (_, turn) => {
+  // Keep the base64 payload's length and entropy with a one-to-one alphabet mapping,
+  // but prevent accidental case-folded 'reply' matches from changing the rank order.
+  const payload = randomBytes(20_000).toString('base64').replaceAll('r', '~').replaceAll('R', '!')
+  expect(payload.toLowerCase()).not.toContain('reply')
+  return `${id} reply ${turn} ${payload}`
+}))
 
 describe('index file size', () => {
   it('creates the index with incremental auto-vacuum', async () => {
