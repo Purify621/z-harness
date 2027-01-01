@@ -130,3 +130,38 @@ it('mounts the photo reader for image media and routes a decode error back throu
   fireEvent.click(retried.parentElement!)
   expect(closePhoto).toHaveBeenCalledOnce()
 })
+
+it.each([
+  ['', 'other', undefined],
+  ['README', 'other', undefined],
+  ['pdf', 'pdf', undefined],
+  ['sheet.', 'other', undefined],
+  ['report.final.XLSX', 'sheet', 'sheet'],
+  ['.PnG', 'image', 'image'],
+  ['..pdf', 'pdf', 'pdf'],
+  ['image.png.backup', 'other', undefined],
+  ['project/archive.DOCX', 'document', 'office'],
+] as const)('preserves extension and renderer semantics for %j without relying on a missing split element', (name, group, kind) => {
+  expect(name.slice(name.lastIndexOf('.') + 1).toLowerCase()).toBe(name.split('.').pop()?.toLowerCase() ?? '')
+  expect(category(item(name))).toBe(group)
+  expect(renderer(item(name))).toBe(kind)
+})
+
+it('ignores a late failed read from an aborted selection rather than rendering an error or a version', async () => {
+  const pending = Promise.withResolvers<Response>()
+  const request = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValueOnce(new Response('next'))
+  vi.stubGlobal('fetch', request)
+  const first = props(item('old.pdf'))
+  const second = props(item('new.txt'))
+  const view = render(<Preview {...first.preview} />)
+  await waitFor(() => { expect(request).toHaveBeenCalledOnce() })
+  const signal = (request.mock.calls[0]?.[1] as RequestInit).signal
+  view.rerender(<Preview {...second.preview} />)
+  expect(signal?.aborted).toBe(true)
+  await screen.findByText('next')
+  pending.reject(new Error('old source disappeared'))
+  await waitFor(() => { expect(screen.getByText('next')).toBeDefined() })
+  expect(first.onVersion).not.toHaveBeenCalled()
+  expect(first.slot).not.toHaveBeenCalled()
+  expect(screen.queryByText(t('previewError'))).toBeNull()
+})
