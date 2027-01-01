@@ -3,13 +3,17 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { LibraryPanel } from '../src/client/Library.tsx'
-import { dictionaries, type Label } from '../src/client/locales.ts'
+import { dictionaries } from '../src/client/locales.ts'
 import { feedback } from '../src/client/feedback.tsx'
 import { thumbnailStore } from '../src/client/Thumbnail.tsx'
 import type { Library, Material, MaterialId } from '../src/protocol.ts'
 
-const workspaces = { items: [], archivedSessionIds: [] }
-const sessions = { byId: {} }
+type PanelProps = Parameters<typeof LibraryPanel>[0]
+type WorkspaceSnapshot = Parameters<Parameters<PanelProps['useWorkspaces']>[0]>[0]
+type SessionListSnapshot = Parameters<Parameters<PanelProps['useSessions']>[0]>[0]
+const workspaces: WorkspaceSnapshot = { items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null }
+const sessions: SessionListSnapshot = { ids: [], byId: {}, phase: 'ready', projectionsBySession: {} }
+const english: Readonly<Record<string, string>> = dictionaries.en
 function catalogue(rows: Material[] = []): Library {
   return { rows, view: 'list', indexing: false, failed: false, desktop: false, checkIntervalMs: 0,
     thumbnailScope: 'account' as Library['thumbnailScope'], thumbnailConcurrency: 1,
@@ -21,14 +25,16 @@ function props() {
   return {
     remember, channel,
     panel: {
-      t: (label: Label) => dictionaries.en[label],
-      useStore: (select: (value: object) => unknown) => select({}),
+      t: (label: string) => english[label] ?? label,
+      useStore: select => select({}),
       actions: { remember }, channel,
       thumbnail: thumbnailStore(async () => ''),
       onReselect: () => () => {}, open: vi.fn(), insert: vi.fn(), renderFactorySlot: vi.fn(),
-      useWorkspaces: (select: (value: typeof workspaces) => unknown) => select(workspaces),
-      useSessions: (select: (value: typeof sessions) => unknown) => select(sessions),
-    } as unknown as Parameters<typeof LibraryPanel>[0],
+      useWorkspaces: select => select(workspaces),
+      useSessions: select => select(sessions),
+    // The panel consumes these seats; the slot runtime's other standard-kit seats are not used here.
+    } satisfies Pick<PanelProps, 't' | 'useStore' | 'actions' | 'channel' | 'thumbnail' | 'onReselect' | 'open' | 'insert'
+      | 'renderFactorySlot' | 'useWorkspaces' | 'useSessions'> as PanelProps,
   }
 }
 afterEach(() => {

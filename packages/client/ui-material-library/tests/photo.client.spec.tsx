@@ -3,9 +3,10 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Photo } from '../src/client/Photo.tsx'
-import { dictionaries, type Label } from '../src/client/locales.ts'
+import { dictionaries } from '../src/client/locales.ts'
 
-const t = (label: Label) => dictionaries.en[label]
+const english: Readonly<Record<string, string>> = dictionaries.en
+const t = (label: string) => english[label] ?? label
 function setup() {
   const close = vi.fn()
   const retry = vi.fn()
@@ -23,7 +24,7 @@ function setup() {
   const view = render(<Photo {...props} />)
   return {
     ...view, props, close, retry, create, revoke, disconnect,
-    image: () => screen.getByAltText(props.name),
+    image: () => screen.getByAltText<HTMLImageElement>(props.name),
     resize: (width: number, height: number) => {
       act(() => {
         resize?.([{ contentRect: { width, height } } as ResizeObserverEntry], {} as ResizeObserver)
@@ -72,7 +73,7 @@ it('releases replaced bytes, preserves SVG MIME, and provides decode-failure ret
   view.rerender(<Photo {...view.props} name="image.svg" data={new Uint8Array([3])} />)
   expect(view.revoke).toHaveBeenCalledWith('blob:one')
   expect(view.create).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'image/svg+xml' }))
-  const image = screen.getByAltText('image.svg') as HTMLImageElement
+  const image = screen.getByAltText<HTMLImageElement>('image.svg')
   vi.spyOn(image, 'naturalWidth', 'get').mockReturnValue(0)
   fireEvent.load(image)
   expect(screen.getByRole('alert').textContent).toContain(dictionaries.en.previewError)

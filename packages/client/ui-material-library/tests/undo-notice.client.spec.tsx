@@ -4,11 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { UndoNotice } from '../src/client/UndoNotice.tsx'
-import { dictionaries, type Label } from '../src/client/locales.ts'
+import { dictionaries } from '../src/client/locales.ts'
 import { undoQueue } from '../src/client/undo.ts'
 import { undoLimitMs, undoMs, type MaterialId, type Removal } from '../src/protocol.ts'
 
-const t = (label: Label) => dictionaries.en[label]
+const english: Readonly<Record<string, string>> = dictionaries.en
+const t = (label: string) => english[label] ?? label
 function removal(): Removal {
   return { failed: [], reversible: 1, undo: 'token' as NonNullable<Removal['undo']>,
     clock: { at: Date.now(), left: undoMs, limit: undoLimitMs, paused: false } }

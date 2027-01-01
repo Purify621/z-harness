@@ -2,7 +2,7 @@
 /** Root-registered byte readers keep their own navigation state and forward parser constraints. */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentType } from 'react'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { PdfPosition, PdfView } from '../src/client/pdf/store.ts'
 import type { ZoomPreference } from '../src/client/zoom/types.ts'
@@ -34,9 +34,9 @@ type ReaderProps = { name: string; data: Uint8Array<ArrayBuffer>; limits?: Excel
 function readers() {
   const result = new Map<string, { inject?: () => { limits: ExcelLimits }; Reader: ComponentType<ReaderProps> }>()
   type FactoryOptions = { name: string; inject?: () => { limits: ExcelLimits } }
-  const context = { slots: { registerFactory: (options: FactoryOptions, Reader: ComponentType<ReaderProps>) => {
-    result.set(options.name, { inject: options.inject, Reader })
-  } } } as unknown as Context
+  const context = new Context().extend({ slots: { registerFactory: (options: FactoryOptions, Reader: ComponentType<ReaderProps>) => {
+    result.set(options.name, { ...(options.inject ? { inject: options.inject } : {}), Reader })
+  } } })
   registerReaders(context, limits)
   return result
 }
