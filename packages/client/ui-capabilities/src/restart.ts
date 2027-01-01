@@ -17,7 +17,7 @@
 import { spawn } from 'node:child_process'
 import { openSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { browserOriginMatches, type OriginRequest } from './http.ts'
 
 /** The boot invocation to replay: entry from argv, execArgv preserved. */
@@ -52,7 +52,7 @@ export function scheduleRestart(launch: ReturnType<typeof dshLaunch>): {
   logErr: string
 } {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-  const logOut = `${tmpdir()}${tmpdir().endsWith('/') ? '' : '\\'}dsh-plugin-capabilities-restart-${stamp}.out.log`
+  const logOut = join(tmpdir(), `dsh-plugin-capabilities-restart-${stamp}.out.log`)
   const logErr = logOut.replace('.out.log', '.err.log')
   const child = spawn(launch.file, launch.args, {
     cwd: launch.cwd,

@@ -1,6 +1,8 @@
-import type { OriginRequest } from './http.ts'
+import type { OriginRequest } from '../../src/http.ts'
 import { describe, expect, it } from 'vitest'
-import { desktopForwarded, sameOrigin } from './http.ts'
+import type { IncomingMessage } from 'node:http'
+import { Readable } from 'node:stream'
+import { desktopForwarded, readJsonBody, sameOrigin } from '../../src/http.ts'
 
 const request = (headers: Record<string, string | undefined>, address = '127.0.0.1'): OriginRequest =>
   ({ headers, socket: { remoteAddress: address } })
@@ -50,5 +52,20 @@ describe('desktopForwarded', () => {
     expect(desktopForwarded(request({ host: '127.0.0.1:19387' }, '::ffff:127.0.0.1'))).toBe(true)
     expect(desktopForwarded(request({ host: '127.0.0.1:19387' }, '::1'))).toBe(true)
     expect(desktopForwarded({ headers: { host: '127.0.0.1:19387' }, socket: {} })).toBe(false)
+  })
+})
+
+
+describe('bounded request bodies', () => {
+  const stream = (chunks: unknown[]) => Readable.from(chunks) as unknown as IncomingMessage
+
+  it('rejects malformed and oversized payloads before use', async () => {
+    await expect(readJsonBody(stream([{}]))).rejects.toThrow('invalid request body chunk')
+    await expect(readJsonBody(stream(['1234', Buffer.from('5')]), 4)).rejects.toThrow('request body too large')
+    await expect(readJsonBody(stream(['{']))).rejects.toBeInstanceOf(SyntaxError)
+  })
+
+  it('decodes mixed text and byte chunks within the exact bound', async () => {
+    await expect(readJsonBody(stream(['{"ok":', Buffer.from('true}')]), 11)).resolves.toEqual({ ok: true })
   })
 })

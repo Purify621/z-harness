@@ -6,8 +6,8 @@
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { describe, expect, it } from 'vitest'
-import { recomposeProfile } from './recompose.ts'
-import type { CapabilitiesHost } from './types.ts'
+import { recomposeProfile } from '../../src/recompose.ts'
+import type { CapabilitiesHost } from '../../src/types.ts'
 
 type HostLike = Pick<CapabilitiesHost, 'get'>
 
@@ -110,4 +110,13 @@ describe('recomposeProfile（在线重组）', () => {
     const host = stubHost({ get: name => (name === 'hmr' ? hmr : undefined) })
     await expect(recomposeProfile(host)).resolves.toBe(false)
   })
+})
+
+
+it('does not report live application for old or malformed HMR service contracts', async () => {
+  for (const hmr of [{ reconcileProfile: () => ({}) }, { runExclusive: () => null, reconcileProfile: () => ({}) }]) {
+    await expect(recomposeProfile(stubHost({ get: () => hmr }))).resolves.toBe(false)
+  }
+  const hmr = { runExclusive: (run: () => unknown) => run(), reconcileProfile: () => ({ pending: 'unknown' }) }
+  await expect(recomposeProfile(stubHost({ get: () => hmr }))).resolves.toBe(false)
 })

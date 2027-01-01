@@ -1,7 +1,7 @@
-import type { OriginRequest } from './http.ts'
+import type { OriginRequest } from '../../src/http.ts'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { dshLaunch, restartOwnedByShell, trustedRestartRequest } from './restart.ts'
+import { dshLaunch, restartOwnedByShell, trustedRestartRequest } from '../../src/restart.ts'
 
 describe('dshLaunch', () => {
   it('replays an absolute bin entry with execArgv, runtime args, and cwd beside it', () => {
@@ -17,7 +17,7 @@ describe('dshLaunch', () => {
   it('resolves a relative source entry to an absolute path', () => {
     const launch = dshLaunch(['node', 'apps/cli/src/bin.js'], [])
     expect(launch.args[0]).toMatch(/^(?:[A-Za-z]:)?[\\/]/)
-    expect(launch.cwd).toBe(launch.args[0].replace(/[\\/]bin\.js$/, ''))
+    expect(launch.cwd).toBe(launch.args[0]!.replace(/[\\/]bin\.js$/, ''))
   })
   it('falls back to the bare dsh shim for unknown entries, keeping runtime args', () => {
     expect(dshLaunch(['node', '/somewhere/server.js', 'web'])).toMatchObject({ file: 'dsh', args: ['web'], viaShell: process.platform === 'win32' })

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { AGENT_SKILL_SOURCES, agentSkillMountRoots, agentSkillRoots, agentSkillSourcePath, agentSourceOf, expandAgentRoots } from './agents.ts'
+import { AGENT_SKILL_SOURCES, agentSkillMountRoots, agentSkillRoots, agentSkillSourcePath, agentSourceOf, expandAgentRoots } from '../../src/agents.ts'
 
 const home = mkdtempSync(join(tmpdir(), 'dsh-caps-roots-'))
 afterAll(() => { rmSync(home, { recursive: true, force: true }) })

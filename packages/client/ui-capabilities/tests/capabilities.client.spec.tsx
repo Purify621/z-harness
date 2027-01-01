@@ -2,6 +2,7 @@
 /** Settings controls against an in-memory catalog. */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { CapabilitiesSection } from '../src/client/CapabilitiesSection.tsx'
 import { SkillsTab, type SkillsInjected } from '../src/client/SkillsTab.tsx'
 import { McpTab, mcpJsonExample, parseMcpJson, type McpInjected } from '../src/client/McpTab.tsx'
 import { zh } from '../src/client/locales.ts'
@@ -150,4 +151,49 @@ it('hides open-folder for product skills and keeps a single-row connection test'
   expect(await screen.findAllByText(zh.errorClosed)).not.toHaveLength(0)
   expect(screen.queryByText(zh.checkRunning)).toBeNull()
   expect(screen.getByText('供应链')).toBeDefined()
+})
+
+it('lazily mounts the MCP tab, keeps drafts mounted, and supports accessible keyboard navigation', async () => {
+  const skills: SkillsInjected = {
+    list: async () => ({ skills: [{
+      name: 'reports', description: 'query', source: 'product', provider: 'local', editable: false,
+      policyEditable: true, removable: false, copyable: true, invocation: { modelInvocable: true, userInvocable: true },
+      product: { id: 'reports', title: 'Report query', name: 'Reports', version: '1', servers: ['reports'], kind: 'query',
+        services: [{ serverName: 'reports', state: 'failed', lastError: 'offline' }] },
+    }] }), policy: unused, roots: async () => ({ roots: [] }), get: async () => ({ content: 'Details', preview: 'preview' }),
+    workspaces: async () => ({ supported: false, items: [] }),
+    save: unused, remove: unused, open: unused, copy: unused, addRoot: unused, removeRoot: unused, importSkills: unused,
+  }
+  const list = vi.fn(async () => ({ servers: [] }))
+  const mcp: McpInjected = {
+    list, desktop: true, save: unused, toggle: unused, remove: unused, retry: unused, check: unused, scanImport: unused,
+    applyImport: unused, copy: unused, restart: unused,
+  }
+  render(<CapabilitiesSection t={t} skills={skills} mcp={mcp} />)
+  const skillTab = screen.getByRole('tab', { name: zh.skillsTab })
+  const mcpTab = screen.getByRole('tab', { name: zh.mcpTab })
+  expect(skillTab.getAttribute('aria-selected')).toBe('true')
+  expect(list).not.toHaveBeenCalled()
+  const search = screen.getByRole('searchbox')
+  fireEvent.change(search, { target: { value: 'reports' } })
+  fireEvent.click(await screen.findByRole('button', { name: zh.viewServer }))
+  await waitFor(() => { expect(mcpTab.getAttribute('aria-selected')).toBe('true') })
+  await waitFor(() => { expect(list).toHaveBeenCalled() })
+  const panel = document.getElementById(skillTab.getAttribute('aria-controls')!)!
+  expect(panel.hidden).toBe(true)
+  fireEvent.keyDown(mcpTab, { key: 'ArrowRight' })
+  expect(skillTab.getAttribute('aria-selected')).toBe('true')
+  expect(document.activeElement).toBe(skillTab)
+  expect(screen.getByRole('searchbox')).toBe(search)
+  expect(screen.getByDisplayValue('reports')).toBe(search)
+  fireEvent.keyDown(skillTab, { key: 'ArrowLeft' })
+  expect(mcpTab.getAttribute('aria-selected')).toBe('true')
+  fireEvent.keyDown(mcpTab, { key: 'Home' })
+  expect(skillTab.getAttribute('aria-selected')).toBe('true')
+  fireEvent.keyDown(skillTab, { key: 'End' })
+  expect(mcpTab.getAttribute('aria-selected')).toBe('true')
+  fireEvent.keyDown(mcpTab, { key: 'Escape' })
+  expect(mcpTab.getAttribute('aria-selected')).toBe('true')
+  fireEvent.click(skillTab)
+  expect(skillTab.getAttribute('aria-selected')).toBe('true')
 })

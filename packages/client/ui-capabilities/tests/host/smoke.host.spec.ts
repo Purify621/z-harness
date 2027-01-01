@@ -15,13 +15,13 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 
-const srcDir = fileURLToPath(new URL('.', import.meta.url))
+const srcDir = fileURLToPath(new URL('../../src', import.meta.url))
 const pluginDir = join(srcDir, '..')
 // Layout convention: this repo and deepseek-harness/ sit side by side under
 // the same parent directory (src → repo → parent).
 const repoRoot = join(srcDir, '..', '..', 'deepseek-harness')
 const guard = existsSync(join(repoRoot, 'apps', 'cli', 'src', 'bin.ts'))
-const [nodeMajor, nodeMinor] = process.version.slice(1).split('.').map(Number)
+const [nodeMajor = 0, nodeMinor = 0] = process.version.slice(1).split('.').map(Number)
 const nodeOk = (nodeMajor === 22 && nodeMinor >= 19) || nodeMajor >= 24
 
 const smokeRoot = mkdtempSync(join(tmpdir(), 'dsh-plugin-capabilities-smoke-'))

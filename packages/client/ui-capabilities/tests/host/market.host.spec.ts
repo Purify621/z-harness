@@ -1,6 +1,6 @@
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { describe, expect, it } from 'vitest'
-import { bundledMarketPath, loadMarketIndex, marketIndexUrl } from './market.ts'
+import { bundledMarketPath, loadMarketIndex, marketIndexUrl } from '../../src/market.ts'
 import { readFileSync } from 'node:fs'
 
 const okJson = (body: unknown): typeof fetch =>

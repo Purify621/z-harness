@@ -5,8 +5,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { mountCapabilitiesRoutes } from './routes.ts'
-import type { CapabilitiesHost, WebServerService } from './types.ts'
+import { mountCapabilitiesRoutes } from '../../src/routes.ts'
+import type { CapabilitiesHost, WebServerService } from '../../src/types.ts'
 
 type Route = Parameters<WebServerService['register']>[0]
 

@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { removeTree } from './rmtree.ts'
+import { removeTree } from '../../src/rmtree.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-caps-rmtree-'))
 afterAll(() => { rmSync(root, { recursive: true, force: true }) })

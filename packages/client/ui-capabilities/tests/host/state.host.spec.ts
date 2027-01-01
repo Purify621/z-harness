@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { addSkillRoot, findRootByUrl, loadState, materialDirFor, newEntryId, removeSkillRoot, saveState } from './state.ts'
-import { removeTree } from './rmtree.ts'
+import { addSkillRoot, findRootByUrl, loadState, materialDirFor, newEntryId, removeSkillRoot, saveState } from '../../src/state.ts'
+import { removeTree } from '../../src/rmtree.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-caps-state-'))
 afterAll(() => { rmSync(root, { recursive: true, force: true }) })
@@ -66,4 +66,17 @@ describe('removeSkillRoot with link material', () => {
     // State file persisted without the entry.
     expect(readFileSync(join(home, 'dsh-plugin-capabilities', 'state.json'), 'utf8')).not.toContain('linked-source')
   })
+})
+
+
+it('handles malformed saved roots without losing valid registrations', () => {
+  const home = join(root, 'legacy-state')
+  const dir = join(home, 'dsh-plugin-capabilities')
+  mkdirSync(dir, { recursive: true })
+  const file = join(dir, 'state.json')
+  writeFileSync(file, JSON.stringify({ skillRoots: 'invalid' }))
+  expect(loadState(home)).toEqual({ skillRoots: [] })
+  const valid = { id: 'keep', kind: 'local', label: 'Keep', roots: [], addedAt: 1 }
+  writeFileSync(file, JSON.stringify({ skillRoots: [valid, 4, { id: 123, roots: [] }, { id: 'missing-roots' }, { id: 'bad-roots', roots: 'invalid' }] }))
+  expect(loadState(home).skillRoots).toEqual([valid])
 })

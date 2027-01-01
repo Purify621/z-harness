@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { strToU8, zipSync } from 'fflate'
-import { analyzeSource, importSkills, importZip, toKebab, frontmatterName } from './import.ts'
-import { pluginStateDir } from './state.ts'
+import { analyzeSource, importSkills, importZip, toKebab, frontmatterName } from '../../src/import.ts'
+import { pluginStateDir } from '../../src/state.ts'
 
 const base = mkdtempSync(join(tmpdir(), 'dsh-caps-import-'))
 const dest = join(base, 'dest')

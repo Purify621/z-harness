@@ -1,7 +1,7 @@
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { describe, expect, it } from 'vitest'
-import type { CapabilitiesHost } from './types.ts'
-import { listWorkspaces, resolveWorkspacePath } from './workspaces.ts'
+import type { CapabilitiesHost } from '../../src/types.ts'
+import { listWorkspaces, resolveWorkspacePath } from '../../src/workspaces.ts'
 
 /** Minimal host stub: only the lazy service lookup is exercised here. */
 function hostWith(registry: unknown): CapabilitiesHost {
@@ -41,8 +41,8 @@ describe('listWorkspaces', () => {
     expect(listing.supported).toBe(true)
     expect(listing.items).toHaveLength(2)
     expect(listing.items[0]).toMatchObject({ id: 'ws-1', title: 'alpha', path: 'D:\\work\\alpha' })
-    expect(listing.items[1].path).toBe('D:\\work\\beta')
-    expect(listing.items[1].title).toBe('beta')
+    expect(listing.items[1]!.path).toBe('D:\\work\\beta')
+    expect(listing.items[1]!.title).toBe('beta')
   })
 
   it('derives a display name for drive-letter, UNC, and POSIX registry paths', () => {
@@ -63,7 +63,7 @@ describe('listWorkspaces', () => {
     }
     const listing = listWorkspaces(hostWith(registry))
     expect(listing.items).toHaveLength(1)
-    expect(listing.items[0].available).toBe(false)
+    expect(listing.items[0]!.available).toBe(false)
   })
 })
 
