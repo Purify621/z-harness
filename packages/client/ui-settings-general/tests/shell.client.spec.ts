@@ -6,6 +6,8 @@
  * roster's Connection, and it survives a Loader rebuild of the declarer.
  */
 import { describe, expect, onTestFinished, vi } from 'vitest'
+import { renderHook } from '@testing-library/react'
+import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { ClientRoster, createClientTest, type TestClient, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import cuaManifest from '../../../computer-use/cua/package.json' with { type: 'json' }
@@ -113,6 +115,38 @@ describe('ui-settings-general shell', () => {
     await c.unload(SELF)
     await c.flush()
     expect(c.ctx.get('settingsNavigation')).toBeUndefined()
+  }, COLD_BOOT_TIMEOUT_MS)
+
+  it('opens settings through its shortcut, closes the active settings modal, and refuses another modal', async ({ start }) => {
+    const c = await start()
+    const register = vi.spyOn(c.ctx.shortcuts, 'register')
+    onTestFinished(() => { register.mockRestore() })
+    await c.reload(SELF)
+    const command = register.mock.calls.find(([entry]) => entry.id === 'settings.open')?.[0]
+    if (command === undefined) throw new Error('settings shortcut missing')
+    const store = c.ctx.slots.entries('sidebar.settings')[0]!.store as ReturnType<typeof createSettingsShellStore>
+    const context = { region: 'page' as const, target: null, modal: null }
+    expect(command.resolve({ ...context, modal: 'approval' })).toEqual({ status: 'blocked', reason: 'modal' })
+    expect(store.create().getSnapshot().open).toBe(false)
+    const open = command.resolve(context)
+    if (open.status !== 'handled') throw new Error('settings shortcut did not resolve')
+    open.run()
+    expect(store.create().getSnapshot().open).toBe(true)
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    dialog.setAttribute('aria-modal', 'true')
+    document.body.append(dialog)
+    const close = vi.fn()
+    const modal = renderHook(() => { useModalLayer({ current: dialog }, true, close) })
+    try {
+      const dismiss = command.resolve({ ...context, modal: 'settings' })
+      if (dismiss.status !== 'handled') throw new Error('settings dismissal did not resolve')
+      dismiss.run()
+      expect(close).toHaveBeenCalledOnce()
+    } finally {
+      modal.unmount()
+      dialog.remove()
+    }
   }, COLD_BOOT_TIMEOUT_MS)
 
   withoutSettingsAccess('leaves sidebar.settings unoccupied while the current Peer may not read the settings description', async ({ start }) => {
