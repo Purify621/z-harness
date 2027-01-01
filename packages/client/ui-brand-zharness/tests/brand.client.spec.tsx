@@ -129,6 +129,10 @@ describe('product brand plugin', () => {
     ctx.provide('locale', { register: () => () => {}, bind: () => (key: string) => key })
     const slots = ctx.get('slots') as SlotRegistry
     slots.install(createSlotRenderer())
+    // The application root binds optional Session scope even with no selected Session.
+    const absentSession = { key: undefined, hooks: {}, keyedHooks: {}, props: {} }
+    const sessionSource = { getSnapshot: () => absentSession, subscribe: () => () => {} }
+    slots.installScope('session', { current: sessionSource, bindingSource: () => sessionSource })
     slots.installLocale({
       bind: () => translate,
       getSnapshot: () => ({ revision: 0 }),
