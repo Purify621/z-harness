@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** The library panel retains view preferences and distinguishes empty search from failed loading. */
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { LibraryPanel } from '../src/client/Library.tsx'
 import { dictionaries, type Label } from '../src/client/locales.ts'
@@ -77,5 +77,55 @@ it('recovers from a failed catalogue load and separates search and favorite empt
   await screen.findByText(dictionaries.en.noMatch)
   fireEvent.click(screen.getByRole('button', { name: dictionaries.en.reset }))
   expect(screen.queryByText(dictionaries.en.noMatch)).toBeNull()
+  channel.dispose()
+}, 15_000)
+
+it('selects filtered records through shortcuts, confirms removal, and restores reversible rows through undo', async () => {
+  const first: Material = {
+    id: 'first' as MaterialId, name: 'report.txt', bytes: 2, media: 'text/plain',
+    mode: 'attachment', favorite: false, firstSource: 'manual', firstTime: 1,
+    aliases: [], independent: false, origins: [], time: 2,
+  }
+  const second = { ...first, id: 'second' as MaterialId, name: 'summary.txt' }
+  const all = [first, second]
+  let rows = all
+  const commands: object[] = []
+  const request = vi.fn(async (_url: string, initial?: RequestInit) => {
+    if (initial?.method !== 'POST' || typeof initial.body !== 'string') return Response.json(catalogue(rows))
+    const command = JSON.parse(initial.body) as { op: string; token?: string; ids?: MaterialId[] }
+    commands.push(command)
+    if (command.op === 'remove') {
+      rows = rows.filter(row => !command.ids?.includes(row.id))
+      return Response.json({ failed: [], reversible: 2, undo: 'undo-token',
+        clock: { at: Date.now(), left: 8000, limit: 60000, paused: false } })
+    }
+    if (command.op === 'restore') {
+      rows = all
+      return Response.json({ failed: [] })
+    }
+    return Response.json({})
+  })
+  vi.stubGlobal('fetch', request)
+  const { panel, channel } = props()
+  render(<LibraryPanel {...panel} />)
+  await waitFor(() => { expect(screen.getByRole('button', { name: dictionaries.en.refresh }).hasAttribute('disabled')).toBe(false) })
+  fireEvent.keyDown(window, { key: 'a', ctrlKey: true })
+  expect(screen.getByText(dictionaries.en.selected + ' 2 ' + dictionaries.en.count)).toBeDefined()
+  fireEvent.keyDown(window, { key: 'Escape' })
+  expect(screen.queryByText(dictionaries.en.selected + ' 2 ' + dictionaries.en.count)).toBeNull()
+  fireEvent.keyDown(window, { key: 'a', ctrlKey: true })
+  fireEvent.click(screen.getByRole('button', { name: dictionaries.en.discard }))
+  const dialog = screen.getByRole('dialog')
+  expect(within(dialog).getByText(dictionaries.en.keep)).toBeDefined()
+  fireEvent.click(within(dialog).getByRole('button', { name: dictionaries.en.cancel }))
+  expect(commands).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: dictionaries.en.discard }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: dictionaries.en.remove }))
+  const undo = await screen.findByRole('button', { name: dictionaries.en.undo })
+  expect(commands).toContainEqual({ op: 'remove', ids: [first.id, second.id] })
+  expect(rows).toEqual([])
+  fireEvent.click(undo)
+  await waitFor(() => { expect(commands).toContainEqual({ op: 'restore', token: 'undo-token' }) })
+  expect(rows).toEqual(all)
   channel.dispose()
 }, 15_000)
