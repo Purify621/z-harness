@@ -252,7 +252,13 @@ jobs:
       # unbuilt checkouts.
       - name: Run Windows coverage shard
         shell: pwsh
-        run: pnpm run check:ci:coverage-shard
+        run: |
+          if ($env:GITHUB_REPOSITORY -eq 'Purify621/z-harness' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+            ./.github/scripts/run-windows-coverage-ordinary-user.ps1
+          } else {
+            pnpm run check:ci:coverage-shard
+            exit $LASTEXITCODE
+          }
       - name: Upload coverage shard blobs
         uses: actions/upload-artifact@v7.0.1
         with:
