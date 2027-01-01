@@ -262,7 +262,7 @@ describe('COS page placeholder', () => {
   })
 
   it('ignores a rejected pending show after unmount and reports failures to hide', async () => {
-    const pending = Promise.withResolvers<void>()
+    const pending = Promise.withResolvers<undefined>()
     const hideError = new Error('shell closed')
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const bridge = {
@@ -305,7 +305,9 @@ describe('COS page placeholder', () => {
       await act(async () => { await Promise.resolve() })
       document.body.append(dialog)
       await act(async () => { await Promise.resolve() })
-      expect(error).toHaveBeenCalledTimes(2)
+      // The failed attempt hides, retry disposal hides, and the modal hides the new page.
+      expect(bridge.hide).toHaveBeenCalledTimes(3)
+      expect(error).toHaveBeenCalledTimes(3)
     } finally {
       dialog.remove()
       view.unmount()

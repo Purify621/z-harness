@@ -423,10 +423,11 @@ describe('SettingsPanel navigation', () => {
     const { renderFactorySlot } = mount()
     openPanel()
     const call = renderFactorySlot.mock.calls.findLast(([name]) => name === 'settings.section.view')
-    const owner = call?.[1] as { leaveGuard?: { current: ((leave: () => void) => void) | null } } | undefined
-    if (!owner?.leaveGuard) throw new Error('missing leave guard')
+    const owner = call?.[1]
+    if (owner === undefined || !('leaveGuard' in owner)) throw new Error('missing leave guard')
+    const guard = owner.leaveGuard as { current: ((leave: () => void) => void) | null }
     let deferred: (() => void) | undefined
-    owner.leaveGuard.current = (leave) => { deferred = leave }
+    guard.current = (leave) => { deferred = leave }
     fireEvent.click(screen.getByRole('button', { name: 'General' }))
     expect(deferred).toBeUndefined()
     fireEvent.click(screen.getByRole('button', { name: 'Models' }))

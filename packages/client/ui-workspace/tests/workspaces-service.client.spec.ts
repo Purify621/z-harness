@@ -411,7 +411,7 @@ describe('UiWorkspaceService', () => {
     b.workspaces.list.set(workspaceState())
     await boot
     expect(prepare).toHaveBeenCalledOnce()
-    expect(warn).toHaveBeenCalledWith('Initial workspace view unavailable:', error)
+    expect(warn).toHaveBeenCalledWith('Initial workspace view unavailable:', expect.objectContaining({ errors: [error] }))
   })
 
   it('prepares and selects the default Workspace after both startup baselines', async () => {
