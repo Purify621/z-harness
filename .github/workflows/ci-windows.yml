@@ -251,8 +251,13 @@ jobs:
       # transform-corpus, client ui-trajectory client-bundle) self-skip on
       # unbuilt checkouts.
       - name: Run Windows coverage shard
+        if: github.repository != 'Purify621/z-harness' || runner.environment != 'github-hosted'
         shell: pwsh
         run: pnpm run check:ci:coverage-shard
+      - name: Run Windows coverage shard as ordinary user on this fork
+        if: github.repository == 'Purify621/z-harness' && runner.environment == 'github-hosted'
+        shell: pwsh
+        run: ./.github/scripts/run-windows-coverage-ordinary-user.ps1
       - name: Upload coverage shard blobs
         uses: actions/upload-artifact@v7.0.1
         with:
