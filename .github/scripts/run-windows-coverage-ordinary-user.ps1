@@ -33,7 +33,7 @@ try {
   # disposable installation, not write access or permission on its parent.
   $pnpm = (Get-Command pnpm.cmd).Source
   $pnpmTools = (Resolve-Path -LiteralPath (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $pnpm)))).Path
-  if (-not $pnpmTools.StartsWith($runnerTemp + '\\', [StringComparison]::OrdinalIgnoreCase)) {
+  if (-not $pnpmTools.StartsWith($runnerTemp + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Expected per-job pnpm install beneath RUNNER_TEMP.'
   }
   icacls $pnpmTools /grant ('*' + $sid + ':(OI)(CI)(RX)')
@@ -46,7 +46,7 @@ try {
     mode = $Mode
     node = (Get-Command node.exe).Source
     pwsh = (Get-Command pwsh.exe).Source
-    pnpm = (Get-Command pnpm.cmd).Source
+    pnpm = $pnpm
     git = (Get-Command git.exe).Source
     path = $env:PATH
     coverageShard = $env:DSH_COVERAGE_SHARD
