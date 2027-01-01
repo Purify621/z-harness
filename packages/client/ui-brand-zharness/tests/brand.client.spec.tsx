@@ -231,6 +231,72 @@ describe('COS page placeholder', () => {
     expect(bridge.hide).toHaveBeenCalled()
   })
 
+  it('cancels a queued reveal when the panel unmounts before the bridge starts', async () => {
+    const bridge = { show: vi.fn(async () => {}), setBounds: vi.fn(async () => {}), hide: vi.fn(async () => {}) }
+    vi.stubGlobal('dshCosPage', bridge)
+    vi.stubGlobal('ResizeObserver', class { observe(): void {} disconnect(): void {} })
+    const view = render(<CosPage t={translate} />)
+    view.unmount()
+    await act(async () => { await Promise.resolve() })
+    expect(bridge.show).not.toHaveBeenCalled()
+    expect(bridge.setBounds).not.toHaveBeenCalled()
+    expect(bridge.hide).toHaveBeenCalledOnce()
+  })
+
+  it('does not mark a native view ready when setBounds finishes after a covering dialog appeared', async () => {
+    const pending = Promise.withResolvers<undefined>()
+    const bridge = {
+      show: vi.fn(async () => {}), setBounds: vi.fn(async () => {}).mockReturnValueOnce(pending.promise),
+      hide: vi.fn(async () => {}),
+    }
+    vi.stubGlobal('dshCosPage', bridge)
+    vi.stubGlobal('ResizeObserver', class { observe(): void {} disconnect(): void {} })
+    const view = render(<CosPage t={translate} />)
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    dialog.setAttribute('aria-modal', 'true')
+    try {
+      await act(async () => { await Promise.resolve() })
+      expect(bridge.setBounds).toHaveBeenCalledOnce()
+      document.body.append(dialog)
+      await act(async () => { await Promise.resolve() })
+      await act(async () => { pending.resolve(undefined); await pending.promise })
+      expect(view.getByRole('status').textContent).toBe('cos.loading')
+      expect(bridge.hide).toHaveBeenCalledOnce()
+    } finally {
+      dialog.remove()
+      view.unmount()
+    }
+  })
+
+  it('skips a stale queued hide if the modal closes before the first show settles', async () => {
+    const pending = Promise.withResolvers<undefined>()
+    const bridge = {
+      show: vi.fn(async () => {}).mockReturnValueOnce(pending.promise), setBounds: vi.fn(async () => {}),
+      hide: vi.fn(async () => {}),
+    }
+    vi.stubGlobal('dshCosPage', bridge)
+    vi.stubGlobal('ResizeObserver', class { observe(): void {} disconnect(): void {} })
+    const view = render(<CosPage t={translate} />)
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    dialog.setAttribute('aria-modal', 'true')
+    try {
+      await act(async () => { await Promise.resolve() })
+      document.body.append(dialog)
+      await act(async () => { await Promise.resolve() })
+      dialog.remove()
+      await act(async () => { await Promise.resolve() })
+      await act(async () => { pending.resolve(undefined); await pending.promise })
+      expect(bridge.hide).not.toHaveBeenCalled()
+      expect(bridge.show).toHaveBeenCalledTimes(2)
+      expect(view.queryByRole('status')).toBeNull()
+    } finally {
+      dialog.remove()
+      view.unmount()
+    }
+  })
+
   it('does not publish a native page while initially covered and ignores resize during the dialog', async () => {
     let onResize: ResizeObserverCallback | undefined
     const bridge = { show: vi.fn(async () => {}), setBounds: vi.fn(async () => {}), hide: vi.fn(async () => {}) }

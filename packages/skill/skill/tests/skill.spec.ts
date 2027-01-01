@@ -58,6 +58,38 @@ function scopedSkills(ctx: Context): SkillRegistry {
 }
 
 describe('SkillRegistry registry', () => {
+  it('normalizes and bounds descriptions while preserving space for routing hints', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    try {
+      expect(ctx.skills.catalogDescription({ description: '  Short \n text ' })).toBe('Short text')
+      expect(ctx.skills.catalogDescription({ description: 'Short text', whenToUse: 'Short text' })).toBe('Short text')
+      expect(ctx.skills.catalogDescription({ description: 'abcdefgh', whenToUse: 'hint' }, 7)).toBe('abcd...')
+      expect(ctx.skills.catalogDescription({ description: 'abc', whenToUse: 'long guidance' }, 16)).toBe('abc · long gu...')
+      expect(ctx.skills.catalogDescription({ description: 'abc😀zzmore' }, 7)).toBe('abc...')
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it('keeps remote skills invocable when the same local path is disabled', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    const path = '/reports/SKILL.md'
+    const remote = { ...memorySkill('remote-report', 'Remote report', 1), path,
+      resourceBase: { kind: 'directory' as const, path: '/reports', host: 'build' } }
+    const local = { ...memorySkill('local-report', 'Local report', 1), path,
+      resourceBase: { kind: 'directory' as const, path: '/reports' } }
+    const dispose = registerProvider(ctx, new MemoryProvider([remote, local]))
+    const restore = ctx.skills.registerDisabledFiles(new Set([path]))
+    try {
+      expect((await ctx.skills.get('remote-report'))?.invocation).toEqual(remote.invocation)
+      expect((await ctx.skills.get('local-report'))?.invocation).toEqual({ modelInvocable: false, userInvocable: false })
+    } finally {
+      restore()
+      dispose()
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('suppresses local files for both catalogs and restores user-only permissions', async () => {
     const ctx = new Context()
     await ctx.plugin(SkillRegistry)

@@ -400,6 +400,26 @@ describe('UiWorkspaceService', () => {
     }
   })
 
+  it('releases pending initial controls on disposal without warning for a late rejection', async () => {
+    const b = bench()
+    const entered = Promise.withResolvers<undefined>()
+    const pending = Promise.withResolvers<undefined>()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    b.ctx.on('ui-workspace/prepare-view', () => {
+      entered.resolve(undefined)
+      return pending.promise
+    })
+    const boot = b.uiWorkspace.waitForInitialNavigation(60_000)
+    b.sessions.list.set(sessionState())
+    b.workspaces.list.set(workspaceState())
+    await entered.promise
+    const disposal = b.ctx.fiber.dispose()
+    pending.reject(new Error('view replaced after disposal'))
+    await boot
+    await disposal
+    expect(warn).not.toHaveBeenCalled()
+  })
+
   it('reports a failed initial view preparation but releases the startup wait', async () => {
     const b = bench()
     const error = new Error('preset preparation failed')
