@@ -1,6 +1,6 @@
-import type { OriginRequest } from './http.ts'
+import type { OriginRequest } from '../../src/http.ts'
 import { describe, expect, it } from 'vitest'
-import { desktopForwarded, sameOrigin } from './http.ts'
+import { desktopForwarded, sameOrigin } from '../../src/http.ts'
 
 const request = (headers: Record<string, string | undefined>, address = '127.0.0.1'): OriginRequest =>
   ({ headers, socket: { remoteAddress: address } })

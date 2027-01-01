@@ -6,8 +6,8 @@
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { describe, expect, it } from 'vitest'
-import { recomposeProfile } from './recompose.ts'
-import type { CapabilitiesHost } from './types.ts'
+import { recomposeProfile } from '../../src/recompose.ts'
+import type { CapabilitiesHost } from '../../src/types.ts'
 
 type HostLike = Pick<CapabilitiesHost, 'get'>
 

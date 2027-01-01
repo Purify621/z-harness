@@ -9,7 +9,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { packagedSkillsDir } from './skills.ts'
+import { packagedSkillsDir } from '../../src/skills.ts'
 
 const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/
 

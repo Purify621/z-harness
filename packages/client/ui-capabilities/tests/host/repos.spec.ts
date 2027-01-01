@@ -3,9 +3,9 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { addGitRepo, addLocalRepo, detectSkillRoots, parseGitHubSource } from './repos.ts'
-import { loadState, removeSkillRoot } from './state.ts'
-import { removeTree } from './rmtree.ts'
+import { addGitRepo, addLocalRepo, detectSkillRoots, parseGitHubSource } from '../../src/repos.ts'
+import { loadState, removeSkillRoot } from '../../src/state.ts'
+import { removeTree } from '../../src/rmtree.ts'
 import { tarEntry } from './tar-fixture.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-caps-repos-'))

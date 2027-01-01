@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 
-const srcDir = fileURLToPath(new URL('.', import.meta.url))
+const srcDir = fileURLToPath(new URL('../../src', import.meta.url))
 const pluginDir = join(srcDir, '..')
 // Layout convention: this repo and deepseek-harness/ sit side by side under
 // the same parent directory (src → repo → parent).

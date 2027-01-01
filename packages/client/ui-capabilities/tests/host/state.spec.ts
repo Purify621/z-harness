@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { addSkillRoot, findRootByUrl, loadState, materialDirFor, newEntryId, removeSkillRoot, saveState } from './state.ts'
-import { removeTree } from './rmtree.ts'
+import { addSkillRoot, findRootByUrl, loadState, materialDirFor, newEntryId, removeSkillRoot, saveState } from '../../src/state.ts'
+import { removeTree } from '../../src/rmtree.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-caps-state-'))
 afterAll(() => { rmSync(root, { recursive: true, force: true }) })

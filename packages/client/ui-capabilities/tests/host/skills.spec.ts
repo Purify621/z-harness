@@ -1,9 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync, mkdirSync } from 'node:fs'
-import { mountPolicy } from './policy.ts'
+import { mountPolicy } from '../../src/policy.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { copySkillDirectory, deleteSkill, personalCopyName, serializeSkill, updateSkillFile, validateSkillInput, writeSkill, type SkillInput } from './skills.ts'
+import { copySkillDirectory, deleteSkill, personalCopyName, serializeSkill, updateSkillFile, validateSkillInput, writeSkill, type SkillInput } from '../../src/skills.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-caps-skills-'))
 afterAll(() => { rmSync(root, { recursive: true, force: true }) })

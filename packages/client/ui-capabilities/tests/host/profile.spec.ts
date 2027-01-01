@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { activeProfileContext } from './profile.ts'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { activeProfileContext, argvProfile, dshHomeDir, profileDir } from '../../src/profile.ts'
 
 describe('activeProfileContext（从模块物理位置识别激活 profile）', () => {
   it('names the profile for a registry install under a profile', () => {
@@ -21,4 +23,17 @@ describe('activeProfileContext（从模块物理位置识别激活 profile）', 
     expect(activeProfileContext('D:/Program/dsh-dosket/dsh-plugin-capabilities/lib/index.js')).toBeUndefined()
     expect(activeProfileContext('/index.js')).toBeUndefined()
   })
+})
+
+it('uses an explicit profile flag but rejects missing values and other flags', () => {
+  expect(argvProfile(['dsh', '--profile', 'example'])).toBe('example')
+  expect(argvProfile(['dsh'])).toBeUndefined()
+  expect(argvProfile(['dsh', '--profile'])).toBeUndefined()
+  expect(argvProfile(['dsh', '--profile', '--other'])).toBeUndefined()
+})
+
+it('resolves an explicitly configured home and its profile directory', () => {
+  expect(dshHomeDir('custom')).toBe('custom')
+  expect(profileDir('example', 'custom')).toBe(join('custom', 'profiles', 'example'))
+  expect(dshHomeDir()).toBe(process.env.DSH_HOME ?? join(homedir(), '.dsh'))
 })

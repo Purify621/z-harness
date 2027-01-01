@@ -1,7 +1,7 @@
-import type { OriginRequest } from './http.ts'
+import type { OriginRequest } from '../../src/http.ts'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { dshLaunch, restartOwnedByShell, trustedRestartRequest } from './restart.ts'
+import { dshLaunch, restartOwnedByShell, trustedRestartRequest } from '../../src/restart.ts'
 
 describe('dshLaunch', () => {
   it('replays an absolute bin entry with execArgv, runtime args, and cwd beside it', () => {

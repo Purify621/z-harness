@@ -5350,9 +5350,6 @@ importers:
       typescript:
         specifier: ^5.6.0
         version: 5.9.3
-      vitest:
-        specifier: ^2.1.1
-        version: 2.1.9(@types/node@22.20.1)(happy-dom@20.11.6)(jsdom@29.1.1(@noble/hashes@2.4.0))(lightningcss@1.33.0)(supports-color@9.4.0)
 
   packages/client/ui-chat:
     dependencies:

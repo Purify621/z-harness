@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, expect, it } from 'vitest'
-import { loadProduct } from './product.ts'
-import { mountPolicy } from './policy.ts'
+import { loadProduct } from '../../src/product.ts'
+import { mountPolicy } from '../../src/policy.ts'
 
-const brand = fileURLToPath(new URL('../../../../brand/', import.meta.url))
+const brand = fileURLToPath(new URL('../../../../../brand/', import.meta.url))
 const temporary: string[] = []
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'zj-product-'))

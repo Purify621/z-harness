@@ -1,7 +1,7 @@
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { describe, expect, it } from 'vitest'
-import type { CapabilitiesHost } from './types.ts'
-import { listWorkspaces, resolveWorkspacePath } from './workspaces.ts'
+import type { CapabilitiesHost } from '../../src/types.ts'
+import { listWorkspaces, resolveWorkspacePath } from '../../src/workspaces.ts'
 
 /** Minimal host stub: only the lazy service lookup is exercised here. */
 function hostWith(registry: unknown): CapabilitiesHost {
