@@ -515,6 +515,17 @@ describe('CI workflow', () => {
     }
     const lanes = stepsOf('windows-coverage')
     const key = expectCoverageShardTimingRestore(lanes, prefix)
+    // Preserve the original gate on other runners; the two conditions
+    // are exact complements, so neither identity executes both or neither.
+    const ordinary = lanes.find(step => step.name === 'Run Windows coverage shard as ordinary user on this fork')
+    expect(ordinary).toMatchObject({
+      if: "github.repository == 'Purify621/z-harness' && runner.environment == 'github-hosted'",
+      run: './.github/scripts/run-windows-coverage-ordinary-user.ps1',
+    })
+    expect(lanes.find(step => step.name === 'Run Windows coverage shard')).toMatchObject({
+      if: "github.repository != 'Purify621/z-harness' || runner.environment != 'github-hosted'",
+      run: 'pnpm run check:ci:coverage-shard',
+    })
     expect(lanes.find(step => step.name === 'Upload coverage shard blobs')).toMatchObject({
       uses: 'actions/upload-artifact@v7.0.1',
       with: {
