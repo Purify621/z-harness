@@ -67,7 +67,7 @@ it('propagates asynchronous parser failure to the page render lifetime and dispo
   const doc = { getPage: vi.fn(async () => ({ getViewport: () => ({ width: 800, height: 1600 }) })) }
   const dispose = vi.fn(async () => {})
   let reportFailure: ((reason: Error) => void) | undefined
-  openPdf.mockImplementation((_data, _signal, onFailure) => {
+  openPdf.mockImplementation((_data: Uint8Array, _signal: AbortSignal, onFailure: (reason: Error) => void) => {
     reportFailure = onFailure
     return { document: Promise.resolve(doc), dispose }
   })
