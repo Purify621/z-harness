@@ -110,6 +110,8 @@ pnpm run build:web
 
 <a id="cua-helper-build"></a>
 
+Windows 发布已生成的自动电脑操作辅助程序和 Inspector DevTools 目录时，对暂时的 EPERM 或 EBUSY 错误重试同一个同级目录重命名，最长等待 7.1 秒；超时仍作为构建错误处理。
+
 **自动电脑操作辅助程序。** `pnpm run build:artifacts` 和 `pnpm run build` 还会为当前 macOS 或 Windows 主机的架构（arm64 或 x64）构建辅助程序。Linux 没有对应的构建目标。修改原生源码后，运行 `pnpm run build:native-cua` 可单独重建辅助程序，然后重启 DSH。启动 DSH 和激活插件时都不编译或签名。
 
 在 macOS 上，`--profile official` 或 `DSH_BUILD_CLIENT_PROFILE=official` 选择正式版 Bundle ID，需要 [Developer ID 签名](../packages/computer-use/cua-macos/README.zh.md#use-this-package)。其他构建使用开发版标识。[Windows 辅助程序](../packages/computer-use/cua-windows/README.zh.md#setup)自带运行时。本地构建在提供方包内写入 `native/.build/prepared/<arch>/selection.json`，与发布任务提供的 `native/bin` 产物分开存放。

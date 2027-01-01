@@ -1,6 +1,6 @@
 /** Build the checkout's Computer Use helper for this host, independently of release staging. */
 import { constants, existsSync } from 'node:fs'
-import { access, mkdir, mkdtemp, readFile, rename, rm, stat } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { join, posix, resolve } from 'node:path'
 import { execa } from 'execa'
 import { z } from 'zod'
@@ -9,6 +9,7 @@ import { withFileLock, writeFileAtomic } from '../packages/util/atomic-write/src
 import { CLIENT_BUILD_PROFILE_SELECTOR, parseClientBuildProfile } from './client-build-environment.ts'
 import { CUA_APPLICATION, cuaApplicationDigest } from './cua-helper/payload.ts'
 import { isEntry } from './release/process.ts'
+import { renameBuildDirectory } from './rename-build-directory.ts'
 
 type Variant = 'dev' | 'release'
 interface BuildHost {
@@ -69,7 +70,7 @@ async function buildWindows({ native, prepared, arch }: Target, runner: typeof t
     // Keep the whole publish directory, including sidecar DLLs, immutable while a running Host uses it.
     const generation = cuaApplicationDigest(stage)
     const destination = join(prepared, generation)
-    if (!existsSync(destination)) await rename(stage, destination)
+    if (!existsSync(destination)) await renameBuildDirectory(stage, destination)
     else if (cuaApplicationDigest(destination) !== generation) throw new Error(`CUA: corrupted Windows helper at ${destination}`)
     return generation
   } finally {

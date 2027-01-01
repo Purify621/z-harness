@@ -106,6 +106,8 @@ pnpm run build:web
 
 <a id="cua-helper-build"></a>
 
+Windows publication of the generated Computer Use helper and Inspector DevTools directories retries the same sibling rename on temporary EPERM or EBUSY for at most 7.1 seconds; failures after that window remain build errors.
+
 **Computer Use helper.** `pnpm run build:artifacts` and `pnpm run build` also build the helper for the current macOS or Windows host architecture (arm64 or x64). Linux has no helper target. After changing native sources, run `pnpm run build:native-cua` to rebuild just the helper, then restart DSH. Neither startup nor plugin activation compiles or signs it.
 
 On macOS, `--profile official` or `DSH_BUILD_CLIENT_PROFILE=official` selects the release bundle ID and requires [Developer ID signing](../packages/computer-use/cua-macos/README.md#use-this-package). Other builds use the development ID. The [Windows helper](../packages/computer-use/cua-windows/README.md#setup) is self-contained. Local builds write `native/.build/prepared/<arch>/selection.json` in the provider package, separate from the `native/bin` payloads that release jobs supply.
