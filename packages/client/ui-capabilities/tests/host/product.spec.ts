@@ -88,3 +88,83 @@ it('allows independent skills and MCP modules, skips excluded packages and rejec
   write('cos-cost/manifest.json', cost)
   expect(() => loadProduct(dir)).toThrow(/product MCP/)
 })
+
+it('rejects malformed module indexes, manifests, and unsafe distributable resources', () => {
+  const dir = fixture()
+  const root = join(dir, 'capabilities')
+  const module = join(root, 'docs')
+  const skill = join(module, 'skills', 'demo')
+  mkdirSync(skill, { recursive: true })
+  const json = (path: string, value: unknown) => { writeFileSync(join(root, path), JSON.stringify(value)) }
+  const manifest = { id: 'docs', name: 'Docs', version: '1', skills: { directory: './skills', autoDiscover: true } }
+  const index = { version: 1, packages: [{ id: 'docs', enabled: true }] }
+  const body = '---\nname: demo\ndescription: Example\n---\nDemo'
+  json('docs/manifest.json', manifest)
+  writeFileSync(join(skill, 'SKILL.md'), body)
+  for (const bad of [{ version: 2, packages: [] }, { version: 1, packages: {} }, null]) {
+    json('capabilities.json', bad)
+    expect(() => loadProduct(dir)).toThrow(HarnessError)
+  }
+  for (const packages of [[{ id: 'Bad', enabled: true }], [{ id: 'docs' }], [{ id: 'docs', enabled: false }, { id: 'docs', enabled: false }], [null]]) {
+    json('capabilities.json', { version: 1, packages })
+    expect(() => loadProduct(dir)).toThrow(HarnessError)
+  }
+  json('capabilities.json', index)
+  for (const bad of [
+    { ...manifest, id: 'other' }, { ...manifest, name: '' }, { ...manifest, version: null },
+    { ...manifest, mcp: {} }, { ...manifest, skills: undefined }, { ...manifest, skills: null },
+    { ...manifest, skills: { directory: '/unexpected', autoDiscover: true } },
+    { ...manifest, skills: { directory: './skills', autoDiscover: false } },
+  ]) {
+    json('docs/manifest.json', bad)
+    expect(() => loadProduct(dir)).toThrow(HarnessError)
+  }
+  json('docs/manifest.json', manifest)
+  for (const bad of ['missing header', '---\nname: other\ndescription: Example\n---\n', '---\nname: demo\ndescription: ""\n---\n']) {
+    writeFileSync(join(skill, 'SKILL.md'), bad)
+    expect(() => loadProduct(dir)).toThrow(HarnessError)
+  }
+  writeFileSync(join(skill, 'SKILL.md'), body)
+  for (const bad of ['.hidden.md', 'payload.js']) {
+    const path = join(skill, bad)
+    writeFileSync(path, 'unexpected')
+    expect(() => loadProduct(dir)).toThrow(/Unexpected skill resource/)
+    rmSync(path)
+  }
+  mkdirSync(join(skill, 'agents'))
+  const agent = join(skill, 'agents', 'openai.yaml')
+  writeFileSync(agent, 'interface: {}\n')
+  expect(loadProduct(dir).skills.get(skill)).not.toHaveProperty('title')
+  writeFileSync(agent, 'interface:\n  display_name: Demo\n  kind: analysis\n')
+  expect(loadProduct(dir).skills.get(skill)).toMatchObject({ title: 'Demo', kind: 'analysis' })
+})
+
+it('validates product MCP endpoints and reserved authentication headers without connecting', () => {
+  const dir = fixture()
+  const root = join(dir, 'capabilities')
+  mkdirSync(join(root, 'mcp'), { recursive: true })
+  writeFileSync(join(root, 'capabilities.json'), JSON.stringify({ version: 1, packages: [{ id: 'mcp', enabled: true }] }))
+  const endpoint = (url: string) => { writeFileSync(join(dir, 'services.json'), JSON.stringify({ mcpEndpoints: { example: url } })) }
+  const valid = { serverName: 'reports', endpoint: 'example', transport: 'streamable-http', expandTemplates: true,
+    headers: { Authorization: '${credential:COS_TOKEN}' }, toolLoading: 'eager' }
+  const manifest = (servers: unknown[]) => { writeFileSync(join(root, 'mcp/manifest.json'), JSON.stringify({ id: 'mcp', name: 'MCP', version: '1', mcp: servers })) }
+  endpoint('https://example.invalid/mcp')
+  manifest([valid])
+  expect(loadProduct(dir).servers[0]).toMatchObject({ serverName: 'reports', toolLoading: 'eager' })
+  for (const invalid of [
+    { ...valid, serverName: 'bad name' }, { ...valid, endpoint: 'unknown' }, { ...valid, transport: 'stdio' },
+    { ...valid, expandTemplates: false }, { ...valid, headers: { ...valid.headers, Extra: 'unexpected' } },
+    { ...valid, toolLoading: 'unknown' },
+  ]) {
+    manifest([invalid])
+    expect(() => loadProduct(dir)).toThrow(HarnessError)
+  }
+  manifest([valid, valid])
+  expect(() => loadProduct(dir)).toThrow(/duplicate product MCP/)
+  manifest([valid])
+  for (const url of ['ftp://example.invalid/mcp', 'https://user@example.invalid/mcp', 'https://:secret@example.invalid/mcp',
+    'https://example.invalid/mcp?token=secret', 'https://example.invalid/mcp#fragment']) {
+    endpoint(url)
+    expect(() => loadProduct(dir)).toThrow(/Invalid or duplicate product MCP/)
+  }
+})
