@@ -5,7 +5,7 @@ import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-tes
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { CuaApplicationId, CuaApplicationState, CuaSystemPermissionState } from '../src/access-types.ts'
 import { afterEach, expect, it, vi } from 'vitest'
-import { ComputerUseControl, ComputerUsePreview, ComputerUseSettings } from '../src/client/ComputerUseSettings.tsx'
+import { ComputerUseControl, ComputerUsePreview, ComputerUseSettings, ComputerUseSettingsSection } from '../src/client/ComputerUseSettings.tsx'
 import { PermissionPanel, PermissionSetup, PermissionToast, type PermissionPanelProps } from '../src/client/PermissionPanel.tsx'
 import type { PermissionView } from '../src/client/controller.ts'
 import { en, zh } from '../src/client/locales.ts'
@@ -720,6 +720,13 @@ it('shows the built-in description and hides permissions when the switch is off'
   expect(document.querySelector('[data-cua-settings]')).toBeTruthy()
   act(() => { f.input.set({ ...f.input.getSnapshot(), value: { ...f.input.getSnapshot().value, enabled: false } }) })
   expect(document.querySelector('[data-cua-settings]')).toBeNull()
+})
+
+it('mounts the section switch and permission page together', () => {
+  const f = fixture()
+  render(<ComputerUseSettingsSection {...f.props} close={vi.fn()} chinese={() => false} setEnabled={vi.fn()} openDetails={vi.fn()} />)
+  expect(screen.getByRole('switch', { name: en.enableComputerUse })).toBeTruthy()
+  expect(document.querySelector('[data-cua-settings]')).toBeTruthy()
 })
 
 it('uses the standard detail button with the current profile state while keeping the sidebar switch separate', () => {

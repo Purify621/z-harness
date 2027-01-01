@@ -625,6 +625,12 @@ describe('ui-agent-preset apply', () => {
 
     await ctx.parallel('ui-workspace/prepare-view', brandString<SessionId>('s1'))
     const beforeMount = calls.filter(call => call === 'list').length
+    // Existing and missing Sessions do not load the blank-session preset picker.
+    state.byId.s1!.blank = false
+    await ctx.parallel('ui-workspace/prepare-view', brandString<SessionId>('s1'))
+    await ctx.parallel('ui-workspace/prepare-view', brandString<SessionId>('missing'))
+    expect(calls.filter(call => call === 'list')).toHaveLength(beforeMount)
+    state.byId.s1!.blank = true
     await first.load()
     expect(first.hooks.agentPresetSeat.getSnapshot().current).toBe('standard')
     expect(calls.filter(call => call === 'list')).toHaveLength(beforeMount)

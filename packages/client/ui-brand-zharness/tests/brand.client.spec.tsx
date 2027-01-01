@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apply as hostApply } from '../src/index.ts'
 import { BrandMark, BrandName } from '../src/client/Brand.tsx'
 import { CosPage } from '../src/client/CosPage.tsx'
+import { CosSystemIcon } from '../src/client/CosSystemIcon.tsx'
 import { apply, inject } from '../src/client/index.ts'
 import { ProductUserLauncher } from '../src/client/ProductUser.tsx'
 import { createProductUserSource, requestProductSignOut, type ProductUserView } from '../src/client/product-user.ts'
@@ -86,6 +87,26 @@ describe('product brand plugin', () => {
     for (const hole of HOLES) expect(slots.entries(hole)).toHaveLength(0)
   })
 
+  it('registers the launcher and reads the desktop user without a browser Image constructor', async () => {
+    vi.stubGlobal('Image', undefined)
+    const read = vi.fn(async () => user)
+    vi.stubGlobal('dshProductUser', { read })
+    const ctx = new Context()
+    try {
+      await ctx.plugin(SlotRegistry).await()
+      ctx.provide('locale', { register: () => () => {}, bind: () => (key: string) => key })
+      const slots = ctx.get('slots') as SlotRegistry
+      slots.register({ name: 'root', children: { 'settings.launcher': { kind: 'single', scope: 'root' } } } as never, () => null)
+      await ctx.plugin({ inject: [...inject], apply }).await()
+      expect(read).toHaveBeenCalledOnce()
+      const launch = slots.entries('settings.launcher')[0]!.inject!() as { hooks: { productUser: ReturnType<typeof createProductUserSource> } }
+      await vi.waitFor(() => { expect(launch.hooks.productUser.getSnapshot()).toEqual(user) })
+    } finally {
+      vi.unstubAllGlobals()
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('occupies the settings launcher and removes it on teardown', async () => {
     const ctx = new Context()
     await ctx.plugin(SlotRegistry).await()
@@ -112,12 +133,22 @@ describe('product brand plugin', () => {
       children: {
         'sidebar.panellist': { kind: 'list', scope: 'root' },
         main: { kind: 'keyed', scope: 'root' },
+        'sidebar.autofold': { kind: 'list', scope: 'root' },
       },
     } as never, () => null)
     const fiber = ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
     expect(slots.entries('sidebar.panellist').map(entry => entry.options.id)).toEqual(['cos-system'])
     expect(slots.entries('sidebar.panellist')[0]?.options.order).toBe(-2)
+    const label = slots.entries('sidebar.panellist')[0]!.options.label
+    if (typeof label !== 'function') throw new Error('COS label missing')
+    expect(label()).toBe('cos.panel')
+    const icon = render(<CosSystemIcon size={18} active={false} />)
+    expect(icon.container.querySelector('svg')?.getAttribute('width')).toBe('18')
+    const autofold = slots.entries('sidebar.autofold')[0]!
+    expect(autofold.options.id).toBe('cos-system')
+    const Autofold = autofold.component as () => null
+    expect(render(<Autofold />).container.textContent).toBe('')
     expect(slots.entries('main').map(entry => entry.options.key)).toEqual(['cos-system'])
     await fiber.dispose()
     expect(slots.entries('sidebar.panellist')).toHaveLength(0)
@@ -198,6 +229,87 @@ describe('COS page placeholder', () => {
     expect(bridge.show).toHaveBeenCalledOnce()
     view.unmount()
     expect(bridge.hide).toHaveBeenCalled()
+  })
+
+  it('does not publish a native page while initially covered and ignores resize during the dialog', async () => {
+    let onResize: ResizeObserverCallback | undefined
+    const bridge = { show: vi.fn(async () => {}), setBounds: vi.fn(async () => {}), hide: vi.fn(async () => {}) }
+    vi.stubGlobal('dshCosPage', bridge)
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) { onResize = callback }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    })
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    dialog.setAttribute('aria-modal', 'true')
+    document.body.append(dialog)
+    const view = render(<CosPage t={translate} />)
+    try {
+      await act(async () => { await Promise.resolve() })
+      expect(bridge.show).not.toHaveBeenCalled()
+      await act(async () => { onResize?.([], new ResizeObserver(() => {})); await Promise.resolve() })
+      expect(bridge.setBounds).not.toHaveBeenCalled()
+      dialog.remove()
+      await act(async () => { await Promise.resolve() })
+      expect(bridge.show).toHaveBeenCalledOnce()
+      expect(bridge.setBounds).toHaveBeenCalledOnce()
+    } finally {
+      dialog.remove()
+      view.unmount()
+    }
+  })
+
+  it('ignores a rejected pending show after unmount and reports failures to hide', async () => {
+    const pending = Promise.withResolvers<void>()
+    const hideError = new Error('shell closed')
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const bridge = {
+      show: vi.fn(() => pending.promise),
+      setBounds: vi.fn(async () => {}),
+      hide: vi.fn(async () => { throw hideError }),
+    }
+    vi.stubGlobal('dshCosPage', bridge)
+    vi.stubGlobal('ResizeObserver', class { observe(): void {} disconnect(): void {} })
+    const view = render(<CosPage t={translate} />)
+    await act(async () => { await Promise.resolve() })
+    view.unmount()
+    await act(async () => { pending.reject(new Error('cancelled')); await Promise.allSettled([pending.promise]) })
+    expect(bridge.show).toHaveBeenCalledOnce()
+    expect(bridge.setBounds).not.toHaveBeenCalled()
+    expect(bridge.hide).toHaveBeenCalledOnce()
+    expect(error).toHaveBeenCalledWith('COS page could not be hidden', hideError)
+  })
+
+  it('reports failed hide during failed show and while a modal is open', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const hideError = new Error('hide failed')
+    const bridge = {
+      show: vi.fn(async () => { throw new Error('offline') }),
+      setBounds: vi.fn(async () => {}),
+      hide: vi.fn(async () => { throw hideError }),
+    }
+    vi.stubGlobal('dshCosPage', bridge)
+    vi.stubGlobal('ResizeObserver', class { observe(): void {} disconnect(): void {} })
+    const view = render(<CosPage t={translate} />)
+    await act(async () => { await Promise.resolve() })
+    expect(view.getByRole('button', { name: 'cos.retry' })).toBeTruthy()
+    expect(error).toHaveBeenCalledWith('COS page could not be hidden', hideError)
+    bridge.show.mockResolvedValueOnce(undefined)
+    fireEvent.click(view.getByRole('button', { name: 'cos.retry' }))
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    dialog.setAttribute('aria-modal', 'true')
+    try {
+      await act(async () => { await Promise.resolve() })
+      document.body.append(dialog)
+      await act(async () => { await Promise.resolve() })
+      expect(error).toHaveBeenCalledTimes(2)
+    } finally {
+      dialog.remove()
+      view.unmount()
+    }
   })
 
   it('says the page belongs to the desktop app when the shell bridge is absent', async () => {
@@ -331,6 +443,18 @@ describe('product user launcher', () => {
     fireEvent.click(view.getByRole('button'))
     fireEvent.click(view.getByRole('menuitem', { name: 'signOut' }))
     expect(signOut).toHaveBeenCalledOnce()
+    expect(openSettings).not.toHaveBeenCalled()
+  })
+
+  it('dismisses an open menu without invoking its actions', () => {
+    const signOut = vi.fn(async () => {})
+    const openSettings = vi.fn()
+    const view = renderLauncher({ signOut, openSettings })
+    fireEvent.click(view.getByRole('button'))
+    expect(view.getByRole('menu')).toBeTruthy()
+    fireEvent.keyDown(view.getByRole('menu'), { key: 'Escape' })
+    expect(view.queryByRole('menu')).toBeNull()
+    expect(signOut).not.toHaveBeenCalled()
     expect(openSettings).not.toHaveBeenCalled()
   })
 

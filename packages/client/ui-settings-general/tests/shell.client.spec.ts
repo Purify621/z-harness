@@ -104,6 +104,10 @@ describe('ui-settings-general shell', () => {
   it('opens the shared settings dialog on a section through settingsNavigation and withdraws it with the shell', async ({ start }) => {
     const c = await start()
     const store = c.ctx.slots.entries('sidebar.settings')[0]!.store as ReturnType<typeof createSettingsShellStore>
+    c.ctx.settingsNavigation.open()
+    expect(store.create().getSnapshot()).toMatchObject({ open: true })
+    c.ctx.settingsNavigation.open('computer-use')
+    expect(store.create().getSnapshot()).toMatchObject({ open: true, activeId: 'computer-use' })
     c.ctx.settingsNavigation.open({ section: 'models' })
     expect(store.create().getSnapshot()).toMatchObject({ open: true, activeId: 'models' })
     await c.unload(SELF)

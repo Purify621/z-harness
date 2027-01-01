@@ -273,6 +273,9 @@ it('labels the built-in item, follows the active locale, opens its page, and ski
     expect(chinese()).toBe(false)
     const section = f.ctx.slots.entries('settings.section')[0]!
     expect(section.options.id).toBe('computer-use')
+    const sectionProps = section.inject!()
+    assert(typeof sectionProps.chinese === 'function')
+    expect((sectionProps.chinese as () => boolean)()).toBe(false)
     const control = f.ctx.slots.entries('plugins.item.control')[0]!.inject!()
     assert(typeof control.openDetails === 'function')
     const openDetails = control.openDetails as () => void

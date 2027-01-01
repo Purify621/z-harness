@@ -400,6 +400,20 @@ describe('UiWorkspaceService', () => {
     }
   })
 
+  it('reports a failed initial view preparation but releases the startup wait', async () => {
+    const b = bench()
+    const error = new Error('preset preparation failed')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const prepare = vi.fn(() => Promise.reject(error))
+    b.ctx.on('ui-workspace/prepare-view', prepare)
+    const boot = b.uiWorkspace.waitForInitialNavigation(60_000)
+    b.sessions.list.set(sessionState())
+    b.workspaces.list.set(workspaceState())
+    await boot
+    expect(prepare).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledWith('Initial workspace view unavailable:', error)
+  })
+
   it('prepares and selects the default Workspace after both startup baselines', async () => {
     const b = bench({ configureWorkspaces: (workspaces) => {
       workspaces.initializeDefault.mockImplementation(async () => {
