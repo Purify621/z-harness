@@ -15,7 +15,7 @@ const PROFILE_NAME = '小鲸'
 const HEADLINE_SLOT = '[data-slot="conversation.hero.headline"]'
 /** Where the headline slot forwards the default headline; a greeting replaces it. */
 const DEFAULT_HEADLINE_OUTLET = '[data-slot-children="conversation.hero.headline"]'
-/** The title group: what the headline slot renders, followed by the preview badge. */
+/** The branded title group: the headline slot without the upstream preview badge. */
 const TITLE_GROUP = `span:has(> ${HEADLINE_SLOT})`
 const EXPECTED_DIR = fileURLToPath(new URL('./expected/home-greeting', import.meta.url))
 
@@ -65,7 +65,7 @@ describe('account greeting on the blank home of the default web profile', () => 
     }
   })
 
-  it('records the title of each part of the day and daytime line with its preview badge, and the default one in a second that does not greet', async () => {
+  it('records each part of the day and daytime line without a preview badge, and the branded default in a second that does not greet', async () => {
     const observations: string[] = []
     for (const [locale, localTime, greets] of HOMES) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale, timezoneId: 'Asia/Shanghai' })
@@ -78,6 +78,7 @@ describe('account greeting on the blank home of the default web profile', () => 
         await page.locator('[data-composer-input]').waitFor()
         await page.locator('[data-signed-out="false"]').getByText(PROFILE_NAME, { exact: true }).waitFor()
         if (greets) await page.locator(HEADLINE_SLOT).locator(DEFAULT_HEADLINE_OUTLET).waitFor({ state: 'detached' })
+        expect(await page.locator(TITLE_GROUP).textContent()).not.toMatch(/预览版|Preview/)
         observations.push(
           `## ${locale} ${localTime}`,
           await captureStableAria(page, TITLE_GROUP, scaffold.workspaceCwd, { fixedTime }),

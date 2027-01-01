@@ -152,6 +152,9 @@ export const ZH_BROWSER_LOCALE = 'zh-CN'
 /** Same-day anchor for seeded event times and the Asia/Shanghai browser clock. */
 export const WEB_FIXTURE_TIME = Date.parse('2026-01-15T12:00:00+08:00')
 
+/** Calendar anchor after the fixed 2026 historical recordings, before New Year. */
+export const WEB_HISTORICAL_FIXTURE_TIME = Date.parse('2026-12-30T12:00:00+08:00')
+
 /**
  * Budget for a plugin-manager switch to republish its state after a click: the
  * click starts a Host profile write, and the store's follow-up `load()` re-reads
@@ -197,10 +200,11 @@ export function pinHostClock(): MockInstance<typeof Date.now> {
  * override is installed for every later document and on the current one, and
  * stays until the page closes.
  * @param page - page whose calendar is pinned.
+ * @param fixtureTime - reference instant for the scenario's calendar.
  */
-export async function pinBrowserClock(page: Page): Promise<void> {
+export async function pinBrowserClock(page: Page, fixtureTime = WEB_FIXTURE_TIME): Promise<void> {
   // The worker's `new Date()` keeps the real clock even when `Date.now` is pinned.
-  const offset = WEB_FIXTURE_TIME - new Date().getTime()
+  const offset = fixtureTime - new Date().getTime()
   const install = (offset: number): void => {
     const NativeDate = Date
     const now = (): number => NativeDate.now() + offset

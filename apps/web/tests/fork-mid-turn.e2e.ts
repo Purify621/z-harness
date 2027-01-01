@@ -15,7 +15,7 @@ import {
   launchWebScaffold, parseSeedFixture, seedSession,
   watchConsole, webSnapshotMode, selectedSessionFixture, type WebScaffold,
 } from './scaffold.ts'
-import { newEnglishPage, saveFailureShot, writeComposerDraft } from './support.ts'
+import { newEnglishPage, pinBrowserClock, pinHostClock, saveFailureShot, WEB_FIXTURE_TIME, writeComposerDraft } from './support.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/fork-mid-turn', import.meta.url))
@@ -64,8 +64,10 @@ describe('web e2e: exact-boundary fork seeds branch closers and continues', () =
   let tripwire: ReturnType<typeof watchConsole>
   let childId: SessionId
   let forkAt: number
+  let hostClock: ReturnType<typeof pinHostClock> | undefined
 
   beforeAll(async () => {
+    hostClock = pinHostClock()
     replayDir = await mkdtemp(join(tmpdir(), 'dsh-fork-mid-turn-replay-'))
     const replayOverride = join(replayDir, 'replay.override.json')
     await writeFile(replayOverride, JSON.stringify(continuationScript()))
@@ -79,9 +81,10 @@ describe('web e2e: exact-boundary fork seeds branch closers and continues', () =
     const firstCall = parseSeedFixture(fixture).events.find(event => event.type === 'tool/call')
     if (firstCall === undefined) throw new Error('fork-mid-turn seed lacks a tool/call')
     forkAt = firstCall.seq
-    await seedSession(scaffold, fixture, SEED_ID)
+    await seedSession(scaffold, fixture, SEED_ID, undefined, { createdAt: WEB_FIXTURE_TIME })
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
+    await pinBrowserClock(page)
     tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
@@ -95,6 +98,7 @@ describe('web e2e: exact-boundary fork seeds branch closers and continues', () =
       await rm(replayDir, { recursive: true, force: true })
         .catch((error: unknown) => failures.push(error))
     }
+    hostClock?.mockRestore()
     if (failures.length === 1) throw failures[0]
     if (failures.length > 1) throw new AggregateError(failures, 'fork-mid-turn e2e cleanup failed')
   })
