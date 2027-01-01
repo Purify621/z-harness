@@ -419,6 +419,23 @@ describe('SettingsPanel navigation', () => {
     expect(glyphs[5]).toBe(glyphs[0])
   })
 
+  it('lets the active section defer navigation and leaves the active row unchanged on click', () => {
+    const { renderFactorySlot } = mount()
+    openPanel()
+    const call = renderFactorySlot.mock.calls.findLast(([name]) => name === 'settings.section.view')
+    const owner = call?.[1]
+    if (owner === undefined || !('leaveGuard' in owner)) throw new Error('missing leave guard')
+    const guard = owner.leaveGuard as { current: ((leave: () => void) => void) | null }
+    let deferred: (() => void) | undefined
+    guard.current = (leave) => { deferred = leave }
+    fireEvent.click(screen.getByRole('button', { name: 'General' }))
+    expect(deferred).toBeUndefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Models' }))
+    expect(screen.getByTestId('section-general')).toBeTruthy()
+    act(() => { deferred?.() })
+    expect(screen.getByTestId('section-models')).toBeTruthy()
+  })
+
   it('switches the rendered section on nav click', () => {
     mount()
     openPanel()

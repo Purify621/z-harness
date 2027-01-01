@@ -78,13 +78,13 @@ function mountShell({
   let sessionActionChildren: ReactNode
   const brandMark = <span data-testid="custom-brand-mark">M</span>
   const brandName = <span data-testid="custom-brand-name">Custom Brand</span>
-  let current = { collapsed, width, drawer, animating: false }
+  let current = { collapsed, width, drawer, animating: false, activePanelId }
   const root = () => (
     <SidebarRoot
       drawer={current.drawer} animating={current.animating}
       collapsed={current.collapsed} width={current.width}
       useSessions={neverHook} useSessionStatus={useSessionStatus} useSessionRetainInfo={neverHook}
-      usePanelInfo={selector => selector({ activePanelId })} selectPanel={() => {}}
+      usePanelInfo={selector => selector({ activePanelId: current.activePanelId })} selectPanel={() => {}}
       usePanels={selector => selector(panels)} useEntryPins={selector => selector([])}
       useEntryActions={selector => selector(false)} useAutofoldPanels={selector => selector(autofold)}
       setPinned={vi.fn()}
@@ -155,6 +155,25 @@ function mountShell({
 }
 
 describe('SidebarRoot shell', () => {
+  it.each([false, true])('restores only the sidebar that was open before an autofold panel (initially collapsed: %s)', (collapsed) => {
+    const panelId = 'cos-system' as MainPanelId
+    const shell = mountShell({ collapsed, activePanelId: null, autofold: [panelId] })
+    shell.rerender({ activePanelId: panelId })
+    expect(shell.toggleSidebar).toHaveBeenCalledTimes(collapsed ? 0 : 1)
+    shell.rerender({ collapsed: true })
+    shell.rerender({ activePanelId: null })
+    expect(shell.toggleSidebar).toHaveBeenCalledTimes(collapsed ? 0 : 2)
+  })
+
+  it('does not toggle an autofold sidebar that the reader reopened manually', () => {
+    const panelId = 'cos-system' as MainPanelId
+    const shell = mountShell({ activePanelId: panelId, autofold: [panelId] })
+    expect(shell.toggleSidebar).toHaveBeenCalledOnce()
+    shell.rerender({ collapsed: true })
+    shell.rerender({ collapsed: false })
+    shell.rerender({ activePanelId: null })
+    expect(shell.toggleSidebar).toHaveBeenCalledOnce()
+  })
   it('puts navigation and workspaces in one viewport without scrolling primary controls or the footer', () => {
     mountShell({ panels: [{ id: 'notes' as SidebarPanelMetadata['id'], order: 1, label: 'Notes' }] })
     const viewport = document.querySelector('[data-sidebar-scrollport]')!

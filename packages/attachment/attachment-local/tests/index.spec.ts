@@ -34,6 +34,7 @@ describe('local attachment service', () => {
       for (const ref of [image, included, included]) {
         await importLocalAttachment(shared.root, account.root, ref, new AbortController().signal)
       }
+      await expect(importLocalAttachment(shared.root, `${account.root}\0`, included, new AbortController().signal)).rejects.toThrow()
       expect(await readFile(account.fileHostPath(included), 'utf8')).toBe('included')
       expect((await account.readImage(image)).ref.attachmentId).toBe(image.attachmentId)
       expect(existsSync(account.fileHostPath(excluded))).toBe(false)

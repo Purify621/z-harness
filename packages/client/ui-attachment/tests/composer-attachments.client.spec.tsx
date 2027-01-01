@@ -271,6 +271,8 @@ describe('ComposerAttachments', () => {
     ]) {
       fireEvent.dragEnter(document.body, { dataTransfer })
       expect(view.getByRole('status')).toBeTruthy()
+      fireEvent.keyDown(window, { key: 'Tab' })
+      expect(view.getByRole('status')).toBeTruthy()
       cancel()
       expect(view.queryByRole('status')).toBeNull()
     }
