@@ -105,6 +105,12 @@ describe('COS login', () => {
     expect(await restoreCosSession(origin, session, fetchImpl)).toBeUndefined()
   })
 
+  it('requires explicit reauthentication if the service resolves a saved token to another user', async () => {
+    const saved: CosSession = { ...profile, token: 'synthetic-old-token' }
+    const fetchImpl: typeof fetch = async () => jsonResponse({ code: 200, data: { userInfo: { ...profile, userId: 'other-user' } } })
+    expect(await restoreCosSession(origin, saved, fetchImpl)).toBeUndefined()
+  })
+
   it('accepts a numeric user id as a session directory', () => {
     expect(sessionDirectoryId(profile.userId)).toBe(profile.userId)
     expect(() => { sessionDirectoryId('../other') }).toThrow(/session directory/)

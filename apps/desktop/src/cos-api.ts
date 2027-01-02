@@ -289,10 +289,16 @@ export async function writeStoredSession(home: string, session: CosSession): Pro
  * The version is committed with a successful new login, making cancellation safe.
  */
 export async function prepareJsonCosSession(home: string): Promise<CosSession | undefined> {
-  const retired = await retireProductCosCredential(home)
-  const stored = retired ? undefined : await readStoredSession(home, true)
-  if (stored === undefined) await clearStoredSession(home)
-  return stored
+  await mkdir(home, { recursive: true, mode: 0o700 })
+  const path = join(home, COS_SESSION_FILE)
+  // Serialize migration with cooperating Desktop login/sign-out writes; do not
+  // clear a newer session that was written between the read and the removal.
+  return withFileLock(path, async () => {
+    const retired = await retireProductCosCredential(home)
+    const stored = retired ? undefined : await readStoredSession(home, true)
+    if (stored === undefined) await rm(path, { force: true })
+    return stored
+  }, { waitMs: 30_000 })
 }
 
 /**
@@ -335,6 +341,8 @@ export async function restoreCosSession(
 ): Promise<CosSession | undefined> {
   try {
     const profile = await currentProfile(origin, session.token, fetchImpl)
+    // Never silently open a different user's local data on a token restore.
+    if (profile.userId !== session.userId) return undefined
     return { ...profile, token: session.token }
   } catch {
     return undefined

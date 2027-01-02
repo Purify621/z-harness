@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { clearStoredSession, readStoredSession, type CosSession } from '../../../../apps/desktop/src/cos-api.ts'
 import { prepareProductSession } from '../../../../apps/desktop/src/product-session.ts'
-import { LocalCredentialProvider } from '../src/index.ts'
+import { LocalCredentialProvider, parseCredentialsDocument } from '../src/index.ts'
+import { parseDocument } from 'yaml'
 
 const fixture = vi.hoisted(() => ({
   home: '',
@@ -67,6 +68,28 @@ afterEach(async () => {
 })
 
 describe('native COS session preparation entry (synthetic account service)', () => {
+  it('opens ordinary login once after an old signed-out damaged credential, then restores the new JSON session', async () => {
+    fixture.home = await mkdtemp(join(tmpdir(), 'zjh-upgrade-entry-'))
+    const user = syntheticSession('synthetic-user-a', 'Bearer ' + 'a'.repeat(391))
+    const yaml = 'version: 1\nrefs:\n  QWEN_API_KEY: sk-custom\n  COS_TOKEN: ' + JSON.stringify(user.token)
+      + '\nrecords:\n  mock/test:\n    kind: grant\n    payload: {}\n'
+    const damaged = parseDocument(yaml).toString().replace(/^[ \t]*COS_TOKEN:.*(?:\r?\n|$)/gmu, '')
+    await writeFile(join(fixture.home, '.credentials.yaml'), damaged, { mode: 0o600 })
+    const prior = parseCredentialsDocument(damaged, 'synthetic')
+    expect(prior.refs.get('QWEN_API_KEY')).not.toBe('sk-custom')
+    fixture.prompt.mockResolvedValueOnce(user)
+    expect(await prepareProductSession()).toBe(user.userId)
+    expect(fixture.prompt).toHaveBeenCalledOnce()
+    const repaired = parseCredentialsDocument(await readFile(join(fixture.home, '.credentials.yaml'), 'utf8'), 'synthetic')
+    expect(repaired.refs.get('QWEN_API_KEY')).toBe('sk-custom')
+    expect(repaired.refs.has('COS_TOKEN')).toBe(false)
+    expect(repaired.records.get('mock/test')).toEqual({ kind: 'grant', payload: {} })
+    expect(await readStoredSession(fixture.home, true)).toEqual(user)
+    vi.stubGlobal('fetch', async () => Response.json({ code: 200, data: { userInfo: user } }))
+    expect(await prepareProductSession()).toBe(user.userId)
+    expect(fixture.prompt).toHaveBeenCalledOnce()
+  })
+
   it('restores the same identity, survives real provider edits and switches accounts without touching the old account directory', async () => {
     fixture.home = await mkdtemp(join(tmpdir(), 'rc2-product-entry-'))
     const userA = syntheticSession('synthetic-user-a', 'header.' + 'abcdef1234567890'.repeat(48) + '.signature')

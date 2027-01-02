@@ -87,6 +87,133 @@ describe('COS-only JSON migration and product Host resolution', () => {
     expect(await readFile(join(home, backups[0]!), 'utf8')).toBe(corrupt)
   })
 
+  it.each([
+    ['COS first', '  COS_TOKEN: ' + JSON.stringify(tokenA) + '\n  QWEN_API_KEY: sk-synthetic\n'],
+    ['COS after Qwen', '  QWEN_API_KEY: sk-synthetic\n  COS_TOKEN: ' + JSON.stringify(tokenA) + '\n'],
+    ['COS only', '  COS_TOKEN: ' + JSON.stringify(tokenA) + '\n'],
+  ])('repairs signed-out orphan fragments from legacy line deletion (%s)', async (_label, entries) => {
+    const records = 'records:\n  mock/test:\n    kind: grant\n    payload: { version: 1 }\n'
+    const folded = parseDocument(prefix + entries + records).toString()
+    expect(folded).toMatch(/COS_TOKEN:[^\n]*\n {4}\S/u)
+    // Match the actual old release's clearCosTokenCredential line replacement.
+    const damaged = folded.replace(/^[ \t]*COS_TOKEN:.*(?:\r?\n|$)/gmu, '')
+    const home = await fixture(damaged.replace(/\n/gu, '\r\n'))
+    const originalBytes = await readFile(yamlPath(home), 'utf8')
+    if (_label === 'COS after Qwen') {
+      expect(parseCredentialsDocument(damaged, 'synthetic').refs.get(QWEN)).not.toBe('sk-synthetic')
+    }
+    // No prior session is necessary to identify this narrow old sign-out defect.
+    expect(await prepareJsonCosSession(home)).toBeUndefined()
+    expect((await doc(home)).refs.has(COS)).toBe(false)
+    expect((await doc(home)).records.get('mock/test')).toEqual({ kind: 'grant', payload: { version: 1 } })
+    expect((await doc(home)).refs.get(QWEN)).toBe(entries.includes('QWEN') ? 'sk-synthetic' : undefined)
+    await ensureQwenApiKey(home, 'new-default')
+    expect((await doc(home)).refs.get(QWEN)).toBe(entries.includes('QWEN') ? 'sk-synthetic' : 'new-default')
+    const backups = (await readdir(home)).filter(name => name.endsWith('.bak'))
+    expect(backups).toHaveLength(1)
+    expect(await readFile(join(home, backups[0]!), 'utf8')).toBe(originalBytes)
+    await writeStoredSession(home, session('a', tokenB))
+    expect(await prepareJsonCosSession(home)).toEqual(session('a', tokenB))
+  })
+
+  it('recovers a shorter legacy token with only one folded tail line', async () => {
+    const short = 'Bearer ' + 'x'.repeat(70)
+    const folded = parseDocument(prefix + '  COS_TOKEN: ' + JSON.stringify(short) + '\n  QWEN_API_KEY: sk-synthetic\n').toString()
+    expect(folded).toMatch(/COS_TOKEN:[^\n]*\n {4}[^\n]*"\n/u)
+    for (const replacement of ['', '  COS_TOKEN: ' + JSON.stringify(tokenB) + '\n']) {
+      const damaged = folded.replace(/^[ \t]*COS_TOKEN:.*(?:\r?\n|$)/gmu, replacement)
+      const home = await fixture(damaged)
+      expect(await prepareJsonCosSession(home)).toBeUndefined()
+      expect((await doc(home)).refs.has(COS)).toBe(false)
+      expect((await doc(home)).refs.get(QWEN)).toBe('sk-synthetic')
+    }
+  })
+
+  it('recovers a canonical orphan after a complete quoted unrelated credential without modifying it', async () => {
+    const folded = parseDocument(prefix + '  OTHER_KEY: "quoted value"\n  COS_TOKEN: ' + JSON.stringify(tokenA) + '\n').toString()
+    const damaged = folded.replace(/^[ \t]*COS_TOKEN:.*(?:\r?\n|$)/gmu, '')
+    const home = await fixture(damaged)
+    expect(await prepareJsonCosSession(home)).toBeUndefined()
+    expect((await doc(home)).refs.get(OTHER)).toBe('quoted value')
+    expect((await doc(home)).refs.has(COS)).toBe(false)
+  })
+
+  it('does not silently admit a non-canonical detached tail as part of a Qwen key', async () => {
+    const malformed = prefix + '  QWEN_API_KEY: sk-synthetic\n    unverified\\\n    tail"\n'
+    const home = await fixture(malformed)
+    await expect(prepareJsonCosSession(home)).rejects.toThrow('unverified legacy token fragment')
+    expect(await readFile(yamlPath(home), 'utf8')).toBe(malformed)
+  })
+
+  it('does not guess at a canonical orphan following an unrelated credential', async () => {
+    const folded = parseDocument(prefix + '  OTHER_KEY: original-key\n  COS_TOKEN: ' + JSON.stringify(tokenA) + '\n').toString()
+    const damaged = folded.replace(/^[ \t]*COS_TOKEN:.*(?:\r?\n|$)/gmu, '')
+    const home = await fixture(damaged)
+    const oldJson = JSON.stringify(session('a', tokenA))
+    await writeFile(jsonPath(home), oldJson, { mode: 0o600 })
+    await expect(prepareJsonCosSession(home)).rejects.toThrow('unverified legacy token fragment')
+    expect(await readFile(yamlPath(home), 'utf8')).toBe(damaged)
+    expect(await readFile(jsonPath(home), 'utf8')).toBe(oldJson)
+    expect((await readdir(home)).filter(name => name.endsWith('.bak'))).toHaveLength(0)
+  })
+
+  it('does not mistake a valid long quoted non-COS value for a legacy orphan', async () => {
+    const valid = parseDocument(prefix + '  OTHER_KEY: ' + JSON.stringify(tokenA) + '\n').toString()
+    const home = await fixture(valid)
+    expect(await prepareJsonCosSession(home)).toBeUndefined()
+    expect(await readFile(yamlPath(home), 'utf8')).toBe(valid)
+    expect((await doc(home)).refs.get(OTHER)).toBe(tokenA)
+  })
+
+  it('upgrades the earliest JSON-only login with no YAML COS and preserves all legacy account data paths', async () => {
+    const yaml = prefix + '  QWEN_API_KEY: sk-synthetic\n'
+    const home = await fixture(yaml)
+    await writeFile(jsonPath(home), JSON.stringify(session('a', tokenA)), { mode: 0o600 })
+    const remembered = JSON.stringify({ account: 'a' })
+    await writeFile(join(home, 'cos-account.json'), remembered, { mode: 0o600 })
+    for (const userId of ['a', 'b']) {
+      for (const kind of ['sessions', 'storages', 'cache', 'materials', 'memory']) {
+        const folder = join(home, 'users', userId, kind)
+        await mkdir(folder, { recursive: true })
+        await writeFile(join(folder, 'old-data'), userId + ':' + kind)
+      }
+    }
+    expect(await prepareJsonCosSession(home)).toBeUndefined()
+    expect(await readStoredSession(home)).toBeUndefined()
+    expect(await readFile(yamlPath(home), 'utf8')).toBe(yaml)
+    expect(await readFile(join(home, 'cos-account.json'), 'utf8')).toBe(remembered)
+    await writeStoredSession(home, session('a', tokenB))
+    expect(await prepareJsonCosSession(home)).toEqual(session('a', tokenB))
+    for (const userId of ['a', 'b']) {
+      for (const kind of ['sessions', 'storages', 'cache', 'materials', 'memory']) {
+        expect(await readFile(join(home, 'users', userId, kind, 'old-data'), 'utf8')).toBe(userId + ':' + kind)
+      }
+    }
+  })
+
+  it('migrates the historical flat credential document and retires only COS', async () => {
+    const flat = 'QWEN_API_KEY: sk-synthetic\nCOS_TOKEN: old-token\nOTHER_KEY: other-key\n'
+    const home = await fixture(flat)
+    expect(await prepareJsonCosSession(home)).toBeUndefined()
+    const migrated = await doc(home)
+    expect(migrated.refs.get(QWEN)).toBe('sk-synthetic')
+    expect(migrated.refs.get(OTHER)).toBe('other-key')
+    expect(migrated.refs.has(COS)).toBe(false)
+    const backups = (await readdir(home)).filter(name => name.endsWith('.bak'))
+    expect(backups).toHaveLength(1)
+    expect(await readFile(join(home, backups[0]!), 'utf8')).toBe(flat)
+  })
+
+  it.each(['refs:\n', 'refs: null\n', 'refs: {}\n', ''])('initializes an admitted empty reference map (%j)', async (refs) => {
+    const home = await fixture('version: 1\n' + refs + 'records:\n  mock/test:\n    kind: grant\n    payload: {}\n')
+    expect(await prepareJsonCosSession(home)).toBeUndefined()
+    await ensureQwenApiKey(home, 'sk-fresh')
+    const current = await doc(home)
+    expect(current.refs.get(QWEN)).toBe('sk-fresh')
+    expect(current.refs.has(COS)).toBe(false)
+    expect(current.records.get('mock/test')).toEqual({ kind: 'grant', payload: {} })
+  })
+
   it('refuses unrelated malformed fields and leaves the original JSON and YAML intact', async () => {
     const broken = prefix + '  COS_TOKEN: ' + JSON.stringify(tokenA) + '\n  OTHER_KEY: [\n'
     const home = await fixture(broken)
