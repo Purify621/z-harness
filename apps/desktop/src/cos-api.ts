@@ -6,7 +6,8 @@ import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { editProductCredential } from './product-credentials.ts'
+import { editProductCredential, retireProductCosCredential } from './product-credentials.ts'
+import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 
 /** Directory name of this product's harness home. Official clients keep `~/.dsh`. */
 export const PRODUCT_HOME_DIR = '.zharness'
@@ -22,6 +23,10 @@ export const COS_TOKEN_CREDENTIAL_REF = 'COS_TOKEN'
 
 /** Launcher-owned id selecting this user's session directory. */
 export const SESSION_USER_ENV = 'DSH_ZJH_USER_ID'
+
+/** Opt in only for the product's authenticated Desktop Host. */
+export const COS_JSON_AUTH_ENV = 'DSH_ZJH_COS_JSON_AUTH'
+const COS_JSON_AUTH_VERSION = 2
 
 /** Display fields kept after login. The token never crosses into the renderer. */
 export interface CosProfile {
@@ -205,14 +210,19 @@ export async function clearCosTokenCredential(home: string): Promise<void> {
 /**
  * Read the stored COS session.
  * @param home - product harness home.
+ * @param requireJsonAuth - Accept only a session created by the JSON-only login path.
  * @returns the session, or undefined when the file is absent or unusable.
  */
-export async function readStoredSession(home: string): Promise<CosSession | undefined> {
+export async function readStoredSession(home: string, requireJsonAuth = false): Promise<CosSession | undefined> {
   const text = await readOptional(join(home, COS_SESSION_FILE))
   if (text === '') return undefined
   let value: unknown
   try { value = JSON.parse(text) } catch { return undefined }
-  return isSession(value) ? value : undefined
+  if (!isSession(value) || /[\u0000\r\n]/u.test(value.token) || !/^[A-Za-z0-9_-]{1,64}$/u.test(value.userId)) return undefined
+  const storedVersion = (value as CosSession & { authStorageVersion?: unknown }).authStorageVersion
+  if (requireJsonAuth && storedVersion !== COS_JSON_AUTH_VERSION) return undefined
+  const { userId, userAccount, userName, headIcon, departmentName, organizeName, token } = value
+  return { userId, userAccount, userName, headIcon, departmentName, organizeName, token }
 }
 
 /**
@@ -221,7 +231,9 @@ export async function readStoredSession(home: string): Promise<CosSession | unde
  * @param home - product harness home.
  */
 export async function clearStoredSession(home: string): Promise<void> {
-  await rm(join(home, COS_SESSION_FILE), { force: true })
+  const path = join(home, COS_SESSION_FILE)
+  await mkdir(home, { recursive: true, mode: 0o700 })
+  await withFileLock(path, () => rm(path, { force: true }), { waitMs: 30_000 })
 }
 
 /**
@@ -267,8 +279,20 @@ export async function writeRememberedAccount(home: string, account: string | und
 export async function writeStoredSession(home: string, session: CosSession): Promise<void> {
   await mkdir(home, { recursive: true })
   const path = join(home, COS_SESSION_FILE)
-  await writeFile(path, `${JSON.stringify(session)}\n`, { encoding: 'utf8', mode: 0o600 })
-  await chmod(path, 0o600)
+  if (!isSession(session) || /[\u0000\r\n]/u.test(session.token)) throw new CosError('COS session is invalid', 'COS_TOKEN_INVALID')
+  sessionDirectoryId(session.userId)
+  await withFileLock(path, () => writeFileAtomic(path, JSON.stringify({ ...session, authStorageVersion: COS_JSON_AUTH_VERSION }) + '\n', { mode: 0o600, dirMode: 0o700 }), { waitMs: 30_000 })
+}
+
+/** First JSON-only launch (including returning from a legacy installer) retires
+ * the YAML projection and asks for a fresh login. No other user data is moved.
+ * The version is committed with a successful new login, making cancellation safe.
+ */
+export async function prepareJsonCosSession(home: string): Promise<CosSession | undefined> {
+  const retired = await retireProductCosCredential(home)
+  const stored = retired ? undefined : await readStoredSession(home, true)
+  if (stored === undefined) await clearStoredSession(home)
+  return stored
 }
 
 /**

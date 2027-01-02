@@ -79,7 +79,7 @@ import { hasLinuxTrayHost, hasLinuxTrayItem } from './linux-tray.ts'
 import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 import { activeProductBrand, brandLocale, installProductBrand } from './brand.ts'
-import { clearCosTokenCredential, clearStoredSession, productDshHome, productUserView, readProductServices, readStoredSession, SESSION_USER_ENV } from './cos-api.ts'
+import { COS_JSON_AUTH_ENV, clearStoredSession, productDshHome, productUserView, readProductServices, readStoredSession, SESSION_USER_ENV } from './cos-api.ts'
 import { CosDesktopUpdateSession } from './cos-update-session.ts'
 import { DesktopCosPage } from './cos-page-view.ts'
 import { CosLoginCancelled } from './cos-login-api.ts'
@@ -472,7 +472,7 @@ async function main(): Promise<void> {
       DSH_HOME: process.env.DSH_HOME,
       DSH_ZJH_BRAND_ROOT: development ? join(app.getAppPath(), '..', '..', 'brand') : join(process.resourcesPath, 'brand'),
       DSH_MATERIAL_PUBLIC_KEY: grants.publicKey.export({ format: 'pem', type: 'spki' }).toString(),
-      ...(cosUserId === undefined ? {} : { [SESSION_USER_ENV]: cosUserId }),
+      ...(cosUserId === undefined ? {} : { [SESSION_USER_ENV]: cosUserId, [COS_JSON_AUTH_ENV]: '1' }),
     }
     installLoopbackProxyBypass(hostEnvironment)
   }
@@ -1128,7 +1128,6 @@ async function main(): Promise<void> {
     cosPage.dispose()
     const home = productDshHome()
     await clearStoredSession(home)
-    await clearCosTokenCredential(home)
     app.relaunch()
     quitWithoutConfirmation()
   })

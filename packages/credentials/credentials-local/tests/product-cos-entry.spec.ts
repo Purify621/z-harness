@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { clearCosTokenCredential, clearStoredSession, readStoredSession, type CosSession } from '../../../../apps/desktop/src/cos-api.ts'
+import { clearStoredSession, readStoredSession, type CosSession } from '../../../../apps/desktop/src/cos-api.ts'
 import { prepareProductSession } from '../../../../apps/desktop/src/product-session.ts'
 import { LocalCredentialProvider } from '../src/index.ts'
 
@@ -40,7 +40,7 @@ function syntheticSession(userId: string, token: string): CosSession {
 
 async function withProvider(action: (ctx: Context) => Promise<void>): Promise<void> {
   const ctx = new Context()
-  const fiber = ctx.plugin(LocalCredentialProvider, { path: join(fixture.home, '.credentials.yaml'), watch: false })
+  const fiber = ctx.plugin(LocalCredentialProvider, { path: join(fixture.home, '.credentials.yaml'), dshHome: fixture.home, watch: false })
   try {
     await fiber
     await action(ctx)
@@ -50,9 +50,8 @@ async function withProvider(action: (ctx: Context) => Promise<void>): Promise<vo
 }
 
 async function logout(): Promise<void> {
-  // These are the actual two disk operations in the native sign-out handler.
+  // Native sign-out now invalidates only the JSON session.
   await clearStoredSession(fixture.home)
-  await clearCosTokenCredential(fixture.home)
   expect(await readStoredSession(fixture.home)).toBeUndefined()
   await withProvider(async (ctx) => {
     expect(await ctx.credentials.resolve(COS)).toBeUndefined()
@@ -61,6 +60,7 @@ async function logout(): Promise<void> {
 
 afterEach(async () => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   fixture.prompt.mockReset()
   if (fixture.home !== '') await rm(fixture.home, { recursive: true, force: true })
   fixture.home = ''
@@ -74,9 +74,11 @@ describe('native COS session preparation entry (synthetic account service)', () 
     fixture.prompt.mockResolvedValueOnce(userA)
     const idA = await prepareProductSession()
     expect(idA).toBe(userA.userId)
+    vi.stubEnv('DSH_ZJH_COS_JSON_AUTH', '1')
+    vi.stubEnv('DSH_ZJH_USER_ID', idA)
 
     await withProvider(async (ctx) => {
-      expect(await ctx.credentials.resolve(COS)).toEqual({ value: userA.token, source: 'file' })
+      expect(await ctx.credentials.resolve(COS)).toEqual({ value: userA.token, source: 'product-session' })
       await ctx.credentials.set(EXTRA, 'provider-owned-ref')
     })
     const aDir = join(fixture.home, 'users', idA)
@@ -100,8 +102,9 @@ describe('native COS session preparation entry (synthetic account service)', () 
     const idB = await prepareProductSession()
     expect(idB).toBe(userB.userId)
     expect(idB).not.toBe(idA)
+    vi.stubEnv('DSH_ZJH_USER_ID', idB)
     await withProvider(async (ctx) => {
-      expect(await ctx.credentials.resolve(COS)).toEqual({ value: userB.token, source: 'file' })
+      expect(await ctx.credentials.resolve(COS)).toEqual({ value: userB.token, source: 'product-session' })
       expect(await ctx.credentials.resolve(EXTRA)).toEqual({ value: 'provider-owned-ref', source: 'file' })
     })
     const bDir = join(fixture.home, 'users', idB)
@@ -114,12 +117,13 @@ describe('native COS session preparation entry (synthetic account service)', () 
     fixture.prompt.mockResolvedValueOnce(userA)
     expect(await prepareProductSession()).toBe(idA)
     expect(fixture.prompt).toHaveBeenCalledTimes(3)
+    vi.stubEnv('DSH_ZJH_USER_ID', idA)
     for (const name of data) {
       expect(await readFile(join(aDir, name, 'synthetic-marker'), 'utf8')).toBe('account-a')
       expect(await readFile(join(bDir, name, 'synthetic-marker'), 'utf8')).toBe('account-b')
     }
     await withProvider(async (ctx) => {
-      expect(await ctx.credentials.resolve(COS)).toEqual({ value: userA.token, source: 'file' })
+      expect(await ctx.credentials.resolve(COS)).toEqual({ value: userA.token, source: 'product-session' })
       expect(await ctx.credentials.resolve(EXTRA)).toEqual({ value: 'provider-owned-ref', source: 'file' })
     })
   })

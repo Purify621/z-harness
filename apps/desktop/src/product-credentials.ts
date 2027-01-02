@@ -36,6 +36,32 @@ function repairLegacyToken(text: string): string | undefined {
   if (!doc.errors.length && isScalar(node) && node.value === token && node.range?.[0] === offset) return candidate
 }
 
+/** Recognize the old line-writer's orphaned token lines even after a token rotation.
+ * This is deliberately limited to the exact quoted root COS_TOKEN node and
+ * token-alphabet continuation lines; never guess about unknown YAML damage.
+ * The caller is retiring this COS credential rather than recovering its value.
+ */
+function repairRetiredLegacyToken(text: string): string | undefined {
+  const lines = text.split(/\r?\n/u)
+  const index = lines.findIndex(line => line.startsWith('  COS_TOKEN: "'))
+  const header = lines[index]
+  if (!header?.endsWith('"')) return
+  const sample = parseDocument('refs:\n' + header + '\n', { prettyErrors: false })
+  const token = sample.getIn(['refs', 'COS_TOKEN'])
+  if (sample.errors.length || typeof token !== 'string' || header !== '  COS_TOKEN: ' + JSON.stringify(token)) return
+  let end = index + 1
+  const continuation = /^ {4}[A-Za-z0-9._~+/=-]+\\$/u
+  const final = /^ {4}[A-Za-z0-9._~+/=-]+"$/u
+  while (continuation.test(lines[end] ?? '')) end++
+  if (end === index + 1 || !final.test(lines[end] ?? '')) return
+  lines.splice(index + 1, end - index)
+  const candidate = lines.join('\n')
+  const doc = parseDocument(candidate, { prettyErrors: false })
+  const node = doc.getIn(['refs', 'COS_TOKEN'], true)
+  const offset = lines.slice(0, index).reduce((offset, line) => offset + line.length + 1, 0) + '  COS_TOKEN: '.length
+  if (!doc.errors.length && isScalar(node) && node.value === token && node.range?.[0] === offset) return candidate
+}
+
 function validate(text: string) {
   try {
     return parseCredentialsDocument(text, CREDENTIALS_FILENAME)
@@ -68,11 +94,13 @@ function foreignFields(document: Document): Record<string, unknown> {
  * requires a private backup. Other invalid documents stop startup without replacement.
  * @param home - Product home shared with the Host.
  * @param edit - Reference and value, or undefined to remove the COS token.
+ * @param retireLegacyCos - Allow strict retirement of a known legacy token fragment.
+ * @returns whether the edited reference existed before the edit.
  */
-export async function editProductCredential(home: string, edit: Edit): Promise<void> {
+export async function editProductCredential(home: string, edit: Edit, retireLegacyCos = false): Promise<boolean> {
   await mkdir(home, { recursive: true, mode: 0o700 })
   const path = join(home, CREDENTIALS_FILENAME)
-  await withFileLock(path, async () => {
+  return withFileLock(path, async () => {
     const originalBytes = await readCredentialBytes(path)
     const original = originalBytes?.toString('utf8') ?? ''
     if (originalBytes !== undefined) {
@@ -88,7 +116,7 @@ export async function editProductCredential(home: string, edit: Edit): Promise<v
     const problem = document.errors[0]
     let text = source
     if (problem) {
-      const repaired = repairLegacyToken(source)
+      const repaired = repairLegacyToken(source) ?? (retireLegacyCos ? repairRetiredLegacyToken(source) : undefined)
       if (!repaired) {
         const line = source.slice(0, problem.pos[0]).split('\n').length
         throw invalid(`${problem.code}, line ${line}`)
@@ -115,10 +143,10 @@ export async function editProductCredential(home: string, edit: Edit): Promise<v
         throw invalid('credential update would change unexpected entries')
       }
     }
-    if (!problem && migrated === undefined && text === source) return
-    if (problem) {
-      // Backup the exact old bytes, not a reserialized copy. No recovery from
-      // unprovable different-token or post-sign-out fragments is attempted.
+    if (!problem && migrated === undefined && text === source) return current !== undefined
+    if (problem || (retireLegacyCos && current !== undefined)) {
+      // Backup exact old bytes. Unrecognized damage, including unidentifiable
+      // post-sign-out fragments, still fails closed without a replacement.
       await writeFile(`${path}.${randomUUID()}.bak`, Buffer.from(original, 'utf8'), { flag: 'wx', mode: 0o600 })
     }
     // Host writers honor the same lock. Detect external editor changes too,
@@ -127,5 +155,11 @@ export async function editProductCredential(home: string, edit: Edit): Promise<v
       throw invalid('credential document changed during update')
     }
     await writeFileAtomic(path, text, { mode: 0o600, dirMode: 0o700 })
+    return current !== undefined
   }, { waitMs: 30_000 })
+}
+
+/** Remove only the legacy COS projection and back up its original document. */
+export function retireProductCosCredential(home: string): Promise<boolean> {
+  return editProductCredential(home, { ref: 'COS_TOKEN', value: undefined }, true)
 }

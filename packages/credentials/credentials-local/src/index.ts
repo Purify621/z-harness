@@ -16,6 +16,7 @@ import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { canonicalizeWatchPath, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import { errorMessage } from '@deepseek-ai/dsh-error'
+import { readProductCosToken } from './product-cos-json.ts'
 import {
   CredentialProvider, credentialRef, isCredentialKeySegment, isCredentialRefName, parseCredentialKey,
 } from '@deepseek-ai/dsh-credentials'
@@ -638,6 +639,9 @@ export class LocalCredentialProvider extends CredentialProvider {
   })
 
   private readonly spec: ResolvedSpec
+  // Captured once from the authenticated Desktop launcher, never changed by session file edits.
+  private readonly productCosJson = process.env.DSH_ZJH_COS_JSON_AUTH === '1'
+  private readonly productCosUserId = process.env.DSH_ZJH_USER_ID
   /**
    * Raw text of the last read or persisted document; `undefined` while the
    * file is absent. Watcher events whose content equals this cache are no-ops,
@@ -737,6 +741,10 @@ export class LocalCredentialProvider extends CredentialProvider {
   }
 
   override resolve(ref: CredentialRef): Promise<ResolvedCredential | undefined> {
+    if (ref === 'COS_TOKEN' && this.productCosJson) {
+      return readProductCosToken(resolveDshHome(this.config.dshHome), this.productCosUserId)
+        .then(value => value === undefined ? undefined : { value, source: 'product-session' })
+    }
     const stored = this.values.get(ref)
     if (stored !== undefined) return Promise.resolve({ value: stored, source: 'file' })
     const inherited = this.inherited(ref)
@@ -747,6 +755,11 @@ export class LocalCredentialProvider extends CredentialProvider {
   }
 
   override describe(ref: CredentialRef): Promise<CredentialInfo> {
+    if (ref === 'COS_TOKEN' && this.productCosJson) {
+      return this.resolve(ref).then(value => value === undefined
+        ? { configured: false, writable: false }
+        : { configured: true, source: value.source, writable: false })
+    }
     const stored = this.values.get(ref)
     if (stored !== undefined) return Promise.resolve({ configured: true, source: 'file', writable: true, masked: maskCredential(stored) })
     // Every reference is writable: a set writes the managed file, which
@@ -758,6 +771,7 @@ export class LocalCredentialProvider extends CredentialProvider {
   }
 
   override async set(ref: CredentialRef, value: string): Promise<void> {
+    if (ref === 'COS_TOKEN' && this.productCosJson) throw new Error('COS authentication is managed by Desktop login')
     if (value.length === 0) {
       throw new Error(`credentials-local: an empty value cannot be stored for "${ref}"; use unset`)
     }
@@ -765,6 +779,7 @@ export class LocalCredentialProvider extends CredentialProvider {
   }
 
   override async unset(ref: CredentialRef): Promise<void> {
+    if (ref === 'COS_TOKEN' && this.productCosJson) throw new Error('COS authentication is managed by Desktop sign-out')
     await this.write(ref, undefined)
   }
 
